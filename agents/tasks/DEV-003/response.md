@@ -1,0 +1,19 @@
+# DEV-003 — Respuesta de desarrollo: preparación de validación funcional
+
+Fecha: 2026-12-07. Rol: desarrollo CHATGPT (sustitución temporal autorizada).
+Rama: `dev/DEV-002-004-ingesta`. PR [#6](https://github.com/elVladdi/duda_razonble/pull/6), issue #5. Candidato de código: [8a312ed756c993114058f5222a7da111226f7150](https://github.com/elVladdi/duda_razonble/commit/8a312ed756c993114058f5222a7da111226f7150). Base de asignación d972d15c7bfd8c6b70d4e035e25845c8d6bfe395, main integrado 61f45eb825716129782bf944f9e9d70da5e5abf8. No fusionar ni cerrar tarea sin auditoría y aprobación humana.
+
+## Pruebas ejecutadas
+GitHub Actions, Windows AMD64, CPython 3.11.18, uv 0.13.13, Ruff 0.17.6, pytest 9.2.0, paquete 0.1.0. [CI run 47890079606](https://github.com/elVladdi/duda_razonble/actions/runs/47890079606), job 146877638005, head exacto 8a312ed756c993114058f5222a7da111226f7150; conclusión success. Logs comprobados: instalación desde lock y versiones, Ruff All checks passed, pytest 76 passed in 4.42s, verificador 13 archivos, control integrado Ruff y 76 passed in 3.02s más 13 archivos, Git limpio y hashes pyproject.toml/uv.lock sin cambios. Sin omisiones informadas. CI anterior [47889832421](https://github.com/elVladdi/duda_razonble/actions/runs/47889832421), job 146876758651, head dfd014fac54e7de01e79492536a822073a61a42e, 73 pruebas; el candidato posterior añade tres. 54 pruebas previas conservadas; 22 nuevas. Comandos reales en CI: uv sync --locked --python 3.11.18; uv run --locked python -m ruff check .; uv run --locked python -m pytest -q; uv run --locked python scripts/check_documentation.py; uv run --locked python scripts/check.py. No se ejecutó clon local por falta de resolución DNS de github.com desde el entorno aislado; Python local 3.13.5 no es la versión fijada. No atribuir ejecución local ni validación real. No se cambió CI, pyproject ni lock.
+
+## Privacidad y límites comunes
+Revisión de los cambios destinados al árbol Git mediante conector (sin staging local disponible): 12 rutas permitidas desde asignación, código y documentación de autoría de desarrollo, sin binarios, expedientes ni credenciales en fuentes nuevas; pruebas con archivos mínimos temporales. Sin acceso a documentos reales ni datos sensibles. No se ejecutó E1–E9 ni H2, no se declaró cobertura completa de RF ni se modificó gobierno. Los resultados reales dependen de dirección. No se solicita información adicional. Las tres tareas se entregan juntas, no se aprueban ni se fusionan.
+
+## Entregables
+- docs/ingesta-local.md: precondiciones de privacidad, estructura EXP-001 a EXP-004, configuración externa, comando PowerShell reproducible, comparación opcional, criterios de contraste manual y publicación segura, códigos de salida y límites.
+- configs/ingesta.example.json y configs/README.md: parámetros no sensibles de referencia (no se carga automáticamente; CLI es la configuración efectiva). README enlaza protocolo.
+- CLI de DEV-004 genera manifiesto de corrida y resumen agregado; la prueba de integración ejecuta el módulo por comando. No existen resultados reales de ninguno de los cuatro expedientes.
+
+## Criterios y trazabilidad
+RF-40 parcial: preparación de validación funcional progresiva y registro de corrida reproducible. No es evaluación reservada H2, no hay dataset sintético, etiquetas, ground truth, dev/test, métrica ni evaluación de desempeño. E: No aplica. Dirección debe revisar privacidad, ejecutar primero EXP-001 y posteriormente otros según necesidad, cotejar inventario y decidir si procede compartir agregados sin identificación. No se certifican casos reales.
+Decisión: usar parámetros CLI y ejemplo documental, salida nueva por corrida, manifiesto al final. Entorno existente no requiere reinstalación; entorno nuevo usa mecanismo de portabilidad aprobado. Debe verificarse autorización, ACL y almacenamiento local estable; el agente no puede certificar estas condiciones. Pendiente validación funcional real y auditoría.
