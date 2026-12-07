@@ -1,0 +1,23 @@
+{
+  "uv": {
+    "archivo": "uv-x86_64-pc-windows-msvc.zip",
+    "version": "0.13.13",
+    "origen": "https://github.com/astral-sh/uv/releases/download/0.13.13/uv-x86_64-pc-windows-msvc.zip",
+    "sha256": "b656d0fee47bfac6d2656743c74131b248aaadcfa7359fa0b0c05b07d8ed576a",
+    "licencia": "MIT OR Apache-2.0"
+  },
+  "python": {
+    "archivo": "cpython-3.11.18+20261201-x86_64-pc-windows-msvc-install_only_stripped.tar.gz",
+    "version": "3.11.18",
+    "origen": "https://github.com/astral-sh/python-build-standalone/releases/download/20261201/cpython-3.11.18%2B20261201-x86_64-pc-windows-msvc-install_only_stripped.tar.gz",
+    "sha256": "2d16757ea05436136798e235dd87ba3f92fc8691d77c9898e6746f26379430c3",
+    "licencia": "PSF-2.0 y avisos de terceros de la distribucion python-build-standalone"
+  },
+  "backend": {
+    "archivo": "uv_build-0.13.13-py3-none-win_amd64.whl",
+    "version": "0.13.13",
+    "origen": "https://files.pythonhosted.org/packages/9e/42/033d47d6c33a1787f7ab205df73fe49c9b841cc4b9e0536a91d17d8dfb4c/uv_build-0.13.13-py3-none-win_amd64.whl",
+    "sha256": "e7b8c3645d871f99168ccbc484b871fa7bfd2cdc01a5485a599cf0d9fc441c41",
+    "licencia": "MIT OR Apache-2.0"
+  }
+}

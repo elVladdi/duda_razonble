@@ -26,3 +26,6 @@ Al cerrar una tarea, registrar: ID, RF exactos cubiertos y no cubiertos, E, acti
 
 ## DEV-001 — evidencia de cierre
 Actividad 1.2 habilitante, RF/E No aplica, sin cobertura funcional. PR #2; código auditado 923e14388789c43466935d019d4d5dca01a8aedf, CI 14ebad5adc76ccee9f0e78e1e55f68daed92a606 run 47859850227/job 146770687814, 47 pruebas conformes, auditoría final 9faf3b909dfd235a807f2802cd4ca1643eb7de3a y aprobación de dirección 2026-12-07 en agents/tasks/DEV-001/approval.md. Integración acreditada mediante merge de PR #2. AUD-05 diferido y limitación de CI documental registrada; DEV-001A autorizada, sin cobertura RF/E.
+
+## DEV-001A — evidencia de cierre
+Actividad 1.2 habilitante, RF/E No aplica. PR #4; código humano c5415468c31d2db25ea3d9a8338e92b250b54113, corrección CI 5631781f8799dcb46c5b15b8ada10fe09d061580; CI 7730ab6235b82fc9b8c6b9364566ed7e32e5f861 run 47875142054/job 146824687887, 54 pruebas y nueve archivos, head posterior 825b9d070736f4b610c9d17cc450594a2f629e59 run 47878137546 success. Auditoría b4df914160c018041ca0c431c4651f54276cac3d cierra AUD1A-01 y AUD-05 (Windows x64 mínimo). Aprobación humana 2026-12-07, agents/tasks/DEV-001A/approval.md; cierre sujeto a integración PR #4. Laboratorio pendiente. DEV-002/003/004 autorizadas como entrega conjunta, sin cobertura funcional todavía.

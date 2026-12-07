@@ -10,11 +10,13 @@
 | ADR-006 | Rama/PR, pruebas, auditoría independiente y aprobación humana | Aprobado por dirección 2026-12-07 |
 | ADR-007 | DEV-001 propone Python 3.11; uv y uv.lock como mecanismo inicial de reproducción | Aprobado por dirección 2026-12-07; verificación integral CI conforme en SHA 14ebad5 |
 | ADR-008 | Encabezado obligatorio definido por dirección, documentación en español e historial acumulativo | Aprobado por dirección 2026-12-07; adecuación revalidada conforme |
-| ADR-009 | Ejecución experimental offline; DEV-001A para portabilidad laptop/laboratorio | Aprobado como requisito de diseño 2026-12-07; ejecución offline por validar en DEV-001A |
+| ADR-009 | Ejecución experimental offline; DEV-001A para portabilidad laptop/laboratorio | Aprobado como requisito de diseño 2026-12-07; mecanismo mínimo Windows x64 validado y aprobado el 2026-12-07; laboratorio pendiente |
 
 | ADR-010 | Revisión proporcional al riesgo, CI verificable, prompts acotados, correcciones consolidadas y deuda no bloqueante | Directriz de dirección, 2026-12-07; no reduce calidad ni elimina aprobación |
 | ADR-011 | Cuatro expedientes existentes para validación funcional incremental; sin generación de dataset sintético; solicitar insumos cuando sean necesarios | Directriz de dirección, 2026-12-07; uso sujeto a autorización institucional; no reemplaza evaluación reservada |
 | ADR-012 | Acceso documental desacoplado: carpetas locales con raíz externa en laptop/laboratorio; en producción servicio API con almacenamiento autorizado local/remoto/nube | Directriz de dirección, 2026-12-07; implementación local primero, conectores diferidos |
+
+| ADR-013 | Entrega conjunta DEV-002/003/004, con contratos, preparación y motor local trazables por separado; primera ejecución humana sobre EXP-001; privacidad previa a ingesta | Aprobado por dirección 2026-12-07; sin autorizar DEV-005 ni acceso a datos por agentes |
 
 Aprobación de GOV-001 y DEV-001 por dirección: agents/tasks/DEV-001/approval.md. No constituye aprobación institucional de datos, modelos ni infraestructura. Deuda CI específica de PR #2 registrada para DEV-001A.
 

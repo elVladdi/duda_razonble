@@ -9,9 +9,9 @@
 #
 # FECHA CREACIÓN : 2026-12-07
 # ÚLTIMA REVISIÓN: 2026-12-07
-# VERSIÓN        : 0.2.0
+# VERSIÓN        : 0.2.1
 #
-# TAREA          : DEV-001
+# TAREA          : DEV-001A
 # REQUERIMIENTOS : No aplica
 # EXPERIMENTO    : No aplica
 #
@@ -25,6 +25,7 @@
 # Fecha       Versión   Autor     Descripción
 # 2026-12-07  0.1.0     CODEX     Creación del verificador de encabezados e inspección mediante AST.
 # 2026-12-07  0.2.0     CODEX     Continuaciones descriptivas y responsables autorizados por tarea.
+# 2026-12-07  0.2.1     CODEX     Registro de la asignación autorizada para DEV-001A.
 # =============================================================================
 """Revisar desde la raíz con «python scripts/check_documentation.py».
 
@@ -93,7 +94,7 @@ BORDE = "# " + "=" * 77
 HISTORIAL = "# HISTORIAL DE MODIFICACIONES"
 VERSION = r"[0-9]+\.[0-9]+\.[0-9]+"
 CAMPOS_MULTILINEA = {"OBJETIVO", "ENTRADAS", "SALIDAS", "DEPENDENCIAS", "RESTRICCIONES"}
-DESARROLLADORES_POR_TAREA = {"DEV-001": frozenset({"CODEX"})}
+DESARROLLADORES_POR_TAREA = {"DEV-001": frozenset({"CODEX"}), "DEV-001A": frozenset({"CODEX"})}
 
 
 def fecha_valida(valor: str) -> bool:

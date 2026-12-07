@@ -1,0 +1,4 @@
+# DEV-001A — Aprobación de dirección
+Fecha: 2026-12-07, 13:12 America/Lima.
+> Apruebo DEV-001A. Autorizo la fusión de la PR #4, el cierre de DEV-001A y el desarrollo conjunto de DEV-002, DEV-003 y DEV-004.
+Aprobación expresa. Head técnico/documental 825b9d070736f4b610c9d17cc450594a2f629e59, CI run 47878137546 success; auditoría final b4df914160c018041ca0c431c4651f54276cac3d; 54 pruebas, nueve archivos, AUD1A-01 y AUD-05 cerrados en alcance mínimo Windows x64. Código de instalación y bundle intactos tras corrección CI. Se autoriza integrar PR #4 y cerrar issue #3, iniciar siguiente encargo conjunto desde main integrado. No certifica laboratorio, autorización institucional de datos, modelos futuros ni portabilidad universal. Deuda preventiva de privacidad a resolver antes de primera ingesta real. No se autoriza DEV-005 ni posteriores.
