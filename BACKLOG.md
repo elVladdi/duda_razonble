@@ -1,15 +1,15 @@
 # Backlog técnico inicial
 
-IDs estables; estado detallado en STATUS.md. Las dependencias son de entrega: prototipos aislados pueden adelantarse con fixtures, pero no aprobar integración sin sus dependencias. DEV-001 está en revisión; DEV-001A y tareas posteriores no están autorizadas para ejecución automática. Cada siguiente tarea necesita prompt y aceptación de coordinación.
+IDs estables; estado detallado en STATUS.md. Las dependencias son de entrega: prototipos aislados pueden adelantarse con fixtures, pero no aprobar integración sin sus dependencias. DEV-001 está en cierre técnico; DEV-001A y tareas posteriores no están autorizadas para ejecución automática. Cada siguiente tarea necesita prompt y aceptación de coordinación.
 
 | ID | Paquete | Entregable | Referencia | Depende de |
 |---|---|---|---|---|
 | GOV-001 | Gobernanza | Estructura y reglas iniciales | T.1 / 1.1 | — |
 | DEV-001 | Fundamentos | Entorno Python, paquete mínimo, calidad y smoke tests | 1.2 / habilitante | GOV-001 |
-| DEV-001A | Portabilidad | Diagnóstico, instalación laptop/laboratorio online y offline, transferencias verificadas, perfiles CPU/GPU y pruebas | 1.2 / habilitante | DEV-001 |
+| DEV-001A | Portabilidad | Instalación y diagnóstico ejecutable en laptop; guía reproducible offline y transferencia verificada para laboratorio según diagnóstico y permisos; configuración externa | 1.2 / habilitante | DEV-001 |
 | DEV-002 | Contratos | Esquemas versionados: expediente, DAM mínima provisional, evidencia, campos, hallazgos, pagos | 1.2 / RF-01,12–16,21–26,33,47 | DEV-001A |
-| DEV-003 | Fixtures y evaluación | Generadores sintéticos, etiquetas, evaluador y separación dev/test | 1.3 / RF-40 | DEV-002 |
-| DEV-004 | Ingesta | Inventario, hash, formatos, seguridad, versiones y aislamiento | RF-01–06,42,51 | DEV-002,003 |
+| DEV-003 | Preparación y evaluación | Validación funcional progresiva de cuatro expedientes existentes en entorno autorizado; registro/evaluador según necesidad, sin dataset sintético; prueba reservada futura separada | 1.3 / RF-40 | DEV-002 |
+| DEV-004 | Ingesta | Adaptador local configurable, inventario, hash, formatos, seguridad, versiones y aislamiento; comando de validación y salidas revisables | RF-01–06,42,51 | DEV-002,003 |
 | DEV-005 | E1 | Lectura nativa y OCR/layout comparables, PDF mixto | RF-06,09–11 | DEV-003,004 |
 | DEV-006 | E2 | Clasificación y segmentación; comparar orden de lectura | RF-07–08 | DEV-003,005 |
 | DEV-007 | E3 | MD y JSON con estados, localizadores y extractores alternativos | RF-12–13,47 | DEV-003,005,006 |
@@ -24,3 +24,5 @@ IDs estables; estado detallado en STATUS.md. Las dependencias son de entrega: pr
 | DEV-016 | Producción | Diseño técnico, integración, pruebas y despliegue | 3.1–3.4 | H5 antes de liberar |
 
 Los paquetes son propuestas técnicas, no compromisos de negocio. Los datos reales y reglas detalladas requieren autorización institucional y canal aprobado. DEV-013 se desglosará en tareas menores antes de implementarse.
+
+Dirección ejecutará cada entrega funcional en su equipo autorizado. Los cuatro expedientes iniciales solo aportan validación funcional, no sustituyen H2 ni el conjunto reservado de evaluación. La API de producción podrá entregar documentación desde almacenamiento local/remoto/nube autorizada, detrás de una interfaz de acceso documental; no desarrollar conectores antes de necesitarlos. Las asignaciones a Codex pueden agrupar tareas compatibles sin perder criterios ni trazabilidad; no iniciar DEV-001A antes del cierre de DEV-001.

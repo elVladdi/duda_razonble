@@ -14,14 +14,14 @@ Proyecto experimental de asistencia a la evaluación documental. El objetivo es 
 Ingesta → lectura por formato → clasificación/segmentación → extracción estructurada → validación → M1 sustento documental, M2 conciliación de pagos, M3 visualización, M4 indicios de ajustes → consolidación → revisión humana. RAG compartido para M1 y M4; M2 y M3 no requieren generación de texto. No automatizar la decisión aduanera ni priorizar casos por riesgo. La integración institucional se aborda después del experimento y el piloto.
 
 ## Seguridad
-Repositorio público: solo código y artefactos expresamente aptos para publicación; datos exclusivamente sintéticos. No almacenar expedientes reales, documentos internos, secretos, datos personales o financieros, ni trazas que los contengan. Las referencias funcionales aquí son resúmenes técnicos de trabajo, no documentos oficiales ni reglas de negocio aprobadas. Véase [política de seguridad](SECURITY.md).
+Repositorio público: solo código y artefactos expresamente aptos para publicación; no se generará un dataset sintético de expedientes. Cuatro expedientes existentes se utilizarán para validación funcional incremental fuera de GitHub/CI, en almacenamiento autorizado. No almacenar expedientes reales, documentos internos, secretos, datos personales o financieros, ni trazas que los contengan. Las referencias funcionales aquí son resúmenes técnicos de trabajo, no documentos oficiales ni reglas de negocio aprobadas. Véase [política de seguridad](SECURITY.md).
 
 ## Desarrollo
 Python como lenguaje de referencia. La primera tarea define el entorno y pruebas iniciales. Cada cambio requiere rama, PR, pruebas, registro de interacción, revisión independiente y aprobación humana. Sin licencia de distribución elegida: no añadir una sin aprobación del propietario.
 
 ### Instalación y verificación local
 
-La plataforma probada por desarrollo es Windows x86-64 con Git, uv 0.13.13 y CPython 3.11.18. La primera sincronización necesita acceso a las distribuciones públicas de herramientas. La entrega **histórica original** auditada tiene SHA `c2a68b9f5adf9260c0855aca7c7db0dad0e35423`. Para reproducir **la corrección 01**, copia los 40 caracteres del SHA candidato publicado por desarrollo en la [PR #2](https://github.com/elVladdi/duda_razonble/pull/2). Para repetir exactamente la ejecución documentada, usa el SHA de implementación identificado en el reporte de corrección. Conserva el valor elegido con tus resultados.
+La plataforma probada por desarrollo es Windows x86-64 con Git, uv 0.13.13 y CPython 3.11.18. La primera sincronización necesita acceso a las distribuciones públicas de herramientas. La entrega **histórica original** auditada tiene SHA `c2a68b9f5adf9260c0855aca7c7db0dad0e35423`. Para reproducir **el candidato de DEV-001**, copia los 40 caracteres del SHA correspondiente publicado por desarrollo en la [PR #2](https://github.com/elVladdi/duda_razonble/pull/2). Para repetir exactamente la ejecución documentada, usa el SHA de implementación identificado en el reporte de corrección. Conserva el valor elegido con tus resultados.
 
 En PowerShell, parte de una carpeta sin un clon previo. Comprueba que el checkout corresponde al SHA elegido antes de instalar:
 

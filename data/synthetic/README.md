@@ -1,2 +1,2 @@
-# Fixtures sintéticos
-Pendiente de DEV-003. Usar identidades, operaciones y valores ficticios; no adaptar expedientes reales. Documentar generador, versión y semilla.
+# Datos sintéticos
+No se generará un dataset sintético de expedientes (directriz de dirección del 2026-12-07). No usar esta carpeta para datos reales. Los casos mínimos ficticios de pruebas unitarias se limitan a comprobar comportamiento del código; no representan desempeño documental ni sustituyen la validación progresiva con expedientes autorizados. No se autoriza crear generadores de expedientes.

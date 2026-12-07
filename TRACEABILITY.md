@@ -5,7 +5,7 @@ Registro de planificación, no reproducción del RIN institucional. Cada fila em
 | RF | Tarea(s) | Línea | Evidencia prevista |
 |---|---|---|---|
 | 01–05 | DEV-004,013 | E9 | API, estados, hash, aislamiento |
-| 06,09–11 | DEV-004,005 | E1 | Fixtures por formato, localizadores, OCR |
+| 06,09–11 | DEV-004,005 | E1 | Validación local por formato, localizadores, OCR; pruebas unitarias mínimas |
 | 07–08 | DEV-006 | E2 | F1 tipos y límites |
 | 12–13,47 | DEV-007 | E3 | Esquemas, exactitud, estados |
 | 14–16 | DEV-008 | E4 | Reglas, entidades, correcciones |
@@ -16,7 +16,7 @@ Registro de planificación, no reproducción del RIN institucional. Cada fila em
 | 30–32 | DEV-011 | E7 | Indicios M4 y citas |
 | 33–34,48 | DEV-012 | E8 | Informe y respaldo semántico |
 | 35–39,41,49 | DEV-013 | E9 | Correcciones, auditoría, configuración, seguridad |
-| 40 | DEV-003,014 | E9 | Evaluación reproducible y prueba reservada |
+| 40 | DEV-003,014 | E9 | Validación progresiva local y evaluación reproducible reservada |
 | 42,51 | DEV-004,013 | E9 | Actualización y procesamiento parcial |
 | 46 | DEV-013 y controles desde DEV-004 | E9 | Pruebas de inyección y no fuga |
 | RNF-01–06 | DEV-013–016 | E9/piloto | Rendimiento, recuperación, seguridad, API, mantenibilidad, calidad |
