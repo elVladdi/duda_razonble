@@ -5,11 +5,11 @@
 # OBJETIVO       : Reproducir la instalación y los controles del SHA de la PR.
 #
 # AUTOR          : Vladmir Molleapasa
-# DESARROLLO     : CODEX
+# DESARROLLO     : CHATGPT
 #
 # FECHA CREACIÓN : 2026-12-07
 # ÚLTIMA REVISIÓN: 2026-12-07
-# VERSIÓN        : 0.2.0
+# VERSIÓN        : 0.2.1
 #
 # TAREA          : DEV-001A
 # REQUERIMIENTOS : No aplica
@@ -25,6 +25,7 @@
 # Fecha       Versión   Autor     Descripción
 # 2026-12-07  0.1.0     CODEX     Creación de la verificación para AUD-03 y futuras PR.
 # 2026-12-07  0.2.0     CODEX     Identidad por head y versiones según lock y metadatos.
+# 2026-12-07  0.2.1     CHATGPT   Entorno nativo de PowerShell para AUD1A-01.
 # =============================================================================
 name: Verificación integral
 on:
@@ -102,15 +103,46 @@ jobs:
       - name: Ruff
         run: uv run --locked python -m ruff check .
 
-      - name: pytest y documentación
+      - name: Diagnóstico acotado del PowerShell hijo desde pwsh
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
+          # Sonda informativa: reproduce la transición pwsh -> Python -> powershell.exe.
+          $consulta = @'
+          $cmd = Get-Command Get-FileHash -ErrorAction SilentlyContinue
+          $util = Get-Module -ListAvailable -Name Microsoft.PowerShell.Utility
+          "Windows PowerShell: $($PSVersionTable.PSVersion)"
+          "Get-FileHash disponible: $([bool]$cmd)"
+          "Utility disponible: $([bool]$util)"
+          "Ruta nativa incluida: $((($env:PSModulePath -split ';') -contains (Join-Path $PSHOME 'Modules')))"
+          if (!$cmd) { exit 1 }
+          exit 0
+          '@
+          $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($consulta))
+          uv run --locked python -c "import subprocess, sys; p = subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-EncodedCommand', sys.argv[1]]); print('Codigo de la sonda informativa:', p.returncode)" $encoded
+
+      - name: pytest y documentación
+        shell: powershell
+        run: |
+          # Los tests invocan Windows PowerShell 5.1, no PowerShell 7.
+          # Restringir la búsqueda a los módulos oficiales del sistema en este proceso.
+          $env:PSModulePath = Join-Path $PSHOME 'Modules'
+          if ($PSVersionTable.PSVersion.Major -ne 5 -or $PSVersionTable.PSVersion.Minor -ne 1) { throw 'Se requiere Windows PowerShell 5.1' }
+          $cmd = Get-Command Get-FileHash -ErrorAction Stop
+          if ($cmd.ModuleName -ne 'Microsoft.PowerShell.Utility') { throw 'Origen inesperado de Get-FileHash' }
+          "PowerShell nativo: $($PSVersionTable.PSVersion); SHA-256 disponible."
           uv run --locked python -m pytest -q
+          if ($LASTEXITCODE -ne 0) { throw "pytest fallo: $LASTEXITCODE" }
           uv run --locked python scripts/check_documentation.py
+          if ($LASTEXITCODE -ne 0) { throw "Documentacion fallo: $LASTEXITCODE" }
 
       - name: Control integrado
-        run: uv run --locked python scripts/check.py
+        shell: powershell
+        run: |
+          # Replicar el entorno de módulos de la ejecución directa de pytest.
+          $env:PSModulePath = Join-Path $PSHOME 'Modules'
+          uv run --locked python scripts/check.py
+          if ($LASTEXITCODE -ne 0) { throw "Control integrado fallo: $LASTEXITCODE" }
 
       - name: Comprobar hashes finales y estado de Git
         shell: pwsh
