@@ -1,0 +1,52 @@
+# =============================================================================
+# PROYECTO       : Evaluación Documental en Duda Razonable
+# ARCHIVO        : pyproject.toml
+# COMPONENTE     : Construcción y herramientas de desarrollo
+# OBJETIVO       : Declarar metadatos, dependencias y configuración de pytest y Ruff.
+#
+# AUTOR          : Vladmir Molleapasa
+# DESARROLLO     : CODEX
+#
+# FECHA CREACIÓN : 2026-12-07
+# ÚLTIMA REVISIÓN: 2026-12-07
+# VERSIÓN        : 0.1.1
+#
+# TAREA          : DEV-001
+# REQUERIMIENTOS : No aplica
+# EXPERIMENTO    : No aplica
+#
+# ENTRADAS       : Configuración consumida por uv, el constructor, pytest y Ruff.
+# SALIDAS        : Paquete instalable y parámetros de prueba y lint.
+# DEPENDENCIAS   : Python 3.11, uv_build 0.13.13 y herramientas del grupo dev.
+# RESTRICCIONES  : Conservar los campos TOML y las versiones de la entrega original.
+#
+# HISTORIAL DE MODIFICACIONES
+# -----------------------------------------------------------------------------
+# Fecha       Versión   Autor     Descripción
+# 2026-12-07  0.1.0     CODEX     Declaración inicial del paquete, su constructor y las herramientas.
+# 2026-12-07  0.1.1     CODEX     Adición del encabezado oficial mediante comentarios TOML.
+# =============================================================================
+[build-system]
+requires = ["uv_build==0.13.13"]
+build-backend = "uv_build"
+
+[project]
+name = "duda-razonable"
+version = "0.1.0"
+description = "Paquete base del proyecto Evaluación Documental en Duda Razonable"
+requires-python = ">=3.11,<3.12"
+dependencies = []
+
+[dependency-groups]
+dev = ["pytest", "ruff"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--import-mode=importlib"
+
+[tool.ruff]
+target-version = "py311"
+extend-exclude = ["local"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I"]

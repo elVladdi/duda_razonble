@@ -1,0 +1,27 @@
+# =============================================================================
+# PROYECTO       : Evaluación Documental en Duda Razonable
+# ARCHIVO        : <nombre del archivo>
+# COMPONENTE     : <componente>
+# OBJETIVO       : <objetivo>
+#
+# AUTOR          : Vladmir Molleapasa
+# DESARROLLO     : CODEX
+#
+# FECHA CREACIÓN : AAAA-MM-DD
+# ÚLTIMA REVISIÓN: AAAA-MM-DD
+# VERSIÓN        : 0.1.0
+#
+# TAREA          : <ID>
+# REQUERIMIENTOS : <RF o No aplica>
+# EXPERIMENTO    : <E o No aplica>
+#
+# ENTRADAS       : <entradas>
+# SALIDAS        : <salidas>
+# DEPENDENCIAS   : <dependencias>
+# RESTRICCIONES  : <restricciones>
+#
+# HISTORIAL DE MODIFICACIONES
+# -----------------------------------------------------------------------------
+# Fecha       Versión   Autor     Descripción
+# AAAA-MM-DD  0.1.0     Codex     Creación inicial del componente.
+# =============================================================================
