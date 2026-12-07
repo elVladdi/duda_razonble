@@ -6,7 +6,9 @@
 
 El paquete `duda_razonable` se instala desde un clon limpio con CPython 3.11.18 en Windows x86-64. La importación devolvió `0.1.0`, Ruff pasó y pytest ejecutó una prueba con éxito. La rama de entrega es `dev/DEV-001-bootstrap`. La base verificada fue `main` en `1bfcac083edd74a691171eafa465ccf6a5a4fa32` y el commit de implementación probado es `269a8dbefc746a3db3598ab881c0d6cc421d8847`.
 
-La entrega corresponde a la actividad 1.2, habilitante de desarrollo. RF cubiertos: ninguno. Experimentos E1–E9 ejecutados: ninguno. La solicitud de auditoría independiente corresponde a coordinación y el cierre requiere aprobación humana.
+La rama se publicó y se abrió la [PR #2 hacia `main`](https://github.com/elVladdi/duda_razonble/pull/2). El commit `8edadad387258f68464ee6da1aa39cfcd6775118` incorporó el reporte de pruebas. El registro de la PR en este archivo es un cambio documental posterior. Para obtener el SHA exacto de la entrega publicada, ejecutar `git ls-remote origin refs/heads/dev/DEV-001-bootstrap`.
+
+La entrega corresponde a la actividad 1.2, habilitante de desarrollo. No se implementaron RF ni se ejecutaron experimentos E1–E9. La solicitud de auditoría independiente corresponde a coordinación y el cierre requiere aprobación humana.
 
 ## Asignación y referencias
 
