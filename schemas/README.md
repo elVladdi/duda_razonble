@@ -1,2 +1,2 @@
-# Contratos de datos
-Pendiente de DEV-002. Esquemas JSON versionados, localizadores, estados y ejemplos sintéticos. No asumir campos DAM definitivos.
+# Contrato 1.0.0 — DEV-002
+[Esquema JSON](expediente-1.0.0.json), [tipos y validación](../src/duda_razonable/contratos.py). Prueba de igualdad de esquema y claves de los tipos. Todos los campos estructurales están presentes; los opcionales admiten null. DAM provisional sin obligatoriedad. Documento lógico y archivo se identifican por separado como campos; en esta entrega hay una relación 1:1 por ocurrencia (sin segmentación), versión por SHA-256. Localizador referencia documento y versión; página y fragmento opcionales. Campo, hallazgo y pago no evaluados por ingesta; importe textual decimal futuro, moneda/unidad no inferidas. Operación de pago no equivale a archivo ni se concilia todavía. Cambios incompatibles requieren nueva versión y migración explícita. No implica implementación de RF de extracción ni pagos.

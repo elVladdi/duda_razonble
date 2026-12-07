@@ -5,13 +5,13 @@
 # OBJETIVO       : Detectar incumplimientos estructurales de encabezados y docstrings.
 #
 # AUTOR          : Vladmir Molleapasa
-# DESARROLLO     : CODEX
+# DESARROLLO     : CHATGPT
 #
 # FECHA CREACIÓN : 2026-12-07
 # ÚLTIMA REVISIÓN: 2026-12-07
-# VERSIÓN        : 0.2.1
+# VERSIÓN        : 0.2.2
 #
-# TAREA          : DEV-001A
+# TAREA          : DEV-002
 # REQUERIMIENTOS : No aplica
 # EXPERIMENTO    : No aplica
 #
@@ -26,6 +26,7 @@
 # 2026-12-07  0.1.0     CODEX     Creación del verificador de encabezados e inspección mediante AST.
 # 2026-12-07  0.2.0     CODEX     Continuaciones descriptivas y responsables autorizados por tarea.
 # 2026-12-07  0.2.1     CODEX     Registro de la asignación autorizada para DEV-001A.
+# 2026-12-07  0.2.2     CHATGPT   Registro de asignaciones DEV-002/003/004.
 # =============================================================================
 """Revisar desde la raíz con «python scripts/check_documentation.py».
 
@@ -94,7 +95,13 @@ BORDE = "# " + "=" * 77
 HISTORIAL = "# HISTORIAL DE MODIFICACIONES"
 VERSION = r"[0-9]+\.[0-9]+\.[0-9]+"
 CAMPOS_MULTILINEA = {"OBJETIVO", "ENTRADAS", "SALIDAS", "DEPENDENCIAS", "RESTRICCIONES"}
-DESARROLLADORES_POR_TAREA = {"DEV-001": frozenset({"CODEX"}), "DEV-001A": frozenset({"CODEX"})}
+DESARROLLADORES_POR_TAREA = {
+    "DEV-001": frozenset({"CODEX"}),
+    "DEV-001A": frozenset({"CODEX"}),
+    "DEV-002": frozenset({"CHATGPT"}),
+    "DEV-003": frozenset({"CHATGPT"}),
+    "DEV-004": frozenset({"CHATGPT"}),
+}
 
 
 def fecha_valida(valor: str) -> bool:
