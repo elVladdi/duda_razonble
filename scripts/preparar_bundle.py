@@ -9,7 +9,7 @@
 #
 # FECHA CREACIÓN : 2026-12-07
 # ÚLTIMA REVISIÓN: 2026-12-07
-# VERSIÓN        : 0.2.0
+# VERSIÓN        : 0.2.1
 #
 # TAREA          : DEV-003
 # REQUERIMIENTOS : No aplica
@@ -25,6 +25,7 @@
 # Fecha       Versión   Autor     Descripción
 # 2026-12-07  0.1.0     CODEX     Preparación atómica del bundle con licencias y huellas verificadas.
 # 2026-12-07  0.2.0     CHATGPT   AUD003-01: exportación explícita e identidad del código instalado.
+# 2026-12-07  0.2.1     CHATGPT   FUNC004-01: incorporar esquema 2.1.0 al bundle técnico.
 # =============================================================================
 """Ejecutar con el Python instalado: scripts/preparar_bundle.py --bundle DIR [--raiz DIR].
 
@@ -80,6 +81,7 @@ RUTAS = (
     "schemas/README.md",
     "schemas/expediente-1.0.0.json",
     "schemas/expediente-2.0.0.json",
+    "schemas/expediente-2.1.0.json",
     "configs/README.md",
     "configs/ingesta.example.json",
 )

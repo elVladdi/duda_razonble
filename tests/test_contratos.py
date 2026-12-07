@@ -7,7 +7,7 @@
 # DESARROLLO     : CHATGPT
 # FECHA CREACIÓN : 2026-12-07
 # ÚLTIMA REVISIÓN: 2026-12-07
-# VERSIÓN        : 0.2.1
+# VERSIÓN        : 0.3.0
 # TAREA          : DEV-002
 # REQUERIMIENTOS : RF-01,12–16,21–26,33,47 (contratos)
 # EXPERIMENTO    : No aplica
@@ -22,6 +22,7 @@
 # 2026-12-07  0.1.1     CHATGPT   Consistencia de tipos y referencias.
 # 2026-12-07  0.2.0     CHATGPT   Regresiones de restricciones locales del contrato.
 # 2026-12-07  0.2.1     CHATGPT   Acreditación explícita de invariantes relacionales y estados de documento.
+# 2026-12-07  0.3.0     CHATGPT   FUNC004-01: dominio de ID, versión y compatibilidad histórica.
 # =============================================================================
 """Pruebas unitarias de contratos sin expedientes reales."""
 
@@ -69,7 +70,7 @@ def forma_base(esquema: dict) -> dict:
 
 def test_esquema_publicado() -> None:
     """Comprueba igualdad del esquema publicado, tipos y claves requeridas."""
-    ruta = Path(__file__).resolve().parents[1] / "schemas/expediente-2.0.0.json"
+    ruta = Path(__file__).resolve().parents[1] / "schemas/expediente-2.1.0.json"
     assert json.loads(ruta.read_text(encoding="utf-8")) == contratos.ESQUEMA
     for nombre, esquema in contratos.ESQUEMA["$defs"].items():
         anotaciones = get_type_hints(getattr(contratos, nombre))
@@ -81,7 +82,7 @@ def test_esquema_publicado() -> None:
 
 def vacio() -> dict:
     """Construye una estructura mínima para una prueba de serialización."""
-    return dict(schema_version="2.0.0", expediente_id="EXP-001", dam=None,
+    return dict(schema_version="2.1.0", expediente_id="EXP-001", dam=None,
                 documentos=[], duplicados=[], campos=[], hallazgos=[], pagos=[])
 
 
@@ -135,7 +136,7 @@ def test_referencia_y_estado() -> None:
     ("Documento", "ruta", "sub//a.txt", False),
     ("Documento", "ruta", "sub/a.txt", True),
     ("Documento", "ruta", "sub/./a.txt", False),
-    ("Expediente", "expediente_id", "EXP-005", False),
+    ("Expediente", "expediente_id", "EXP-005", True),
     ("Expediente", "expediente_id", "EXP-004", True),
     ("Pago", "importe", "1e3", False),
     ("Pago", "importe", "-1.25", True),
@@ -199,3 +200,53 @@ def test_documento_y_pago_integridad() -> None:
     doc["sha256"] = None
     with pytest.raises(ValueError):
         contratos.validar_estructura(doc, contratos.ESQUEMA["$defs"]["Documento"])
+
+
+@pytest.mark.parametrize("id_exp,acepta", [
+    ("CASO-005", True), ("REF_000-2030-000001", True), ("a" * 128, True),
+    ("", False), ("a" * 129, False), ("../x", False), ("a/b", False),
+    ("a\\b", False), ("a:b", False), ("a\0b", False), ("a\nb", False),
+    ("a\n", False), ("a ", False), ("a.", False), ("a~1", False),
+    ("CON", False), ("nul", False), ("cOm1", False), ("LPT9", False),
+    ("COM10", True), ("CON-A", True),
+])
+def test_id_generico(id_exp: str, acepta: bool) -> None:
+    """El esquema, validador completo y regla CLI comparten dominio de ID."""
+    exp = vacio()
+    exp["expediente_id"] = id_exp
+    regla_id = contratos.ESQUEMA["$defs"]["Expediente"]["properties"]["expediente_id"]
+    if acepta:
+        contratos.validar_estructura(id_exp, regla_id)
+        contratos.validar_id_expediente(id_exp)
+        assert contratos.validar_expediente(exp) == exp
+    else:
+        with pytest.raises(ValueError):
+            contratos.validar_estructura(id_exp, regla_id)
+        with pytest.raises(ValueError):
+            contratos.validar_id_expediente(id_exp)
+        with pytest.raises(ValueError):
+            contratos.validar_expediente(exp)
+
+
+def test_compatibilidad_esquema_historico() -> None:
+    """Prueba que el único delta contractual es la versión y dominio del ID."""
+    import copy
+
+    raiz = Path(__file__).resolve().parents[1] / "schemas"
+    viejo = json.loads((raiz / "expediente-2.0.0.json").read_text(encoding="utf-8"))
+    nuevo = copy.deepcopy(contratos.ESQUEMA)
+    nuevo["$id"] = viejo["$id"]
+    prop = nuevo["$defs"]["Expediente"]["properties"]
+    prop["schema_version"] = viejo["$defs"]["Expediente"]["properties"]["schema_version"]
+    prop["expediente_id"] = viejo["$defs"]["Expediente"]["properties"]["expediente_id"]
+    assert nuevo == viejo
+    exp = vacio()
+    exp["schema_version"] = "2.0.0"
+    proyectado = contratos.validar_expediente_anterior(exp, "2.0.0")
+    assert proyectado["schema_version"] == contratos.VERSION
+    assert exp["schema_version"] == "2.0.0"
+    exp["expediente_id"] = "CASO-005"
+    with pytest.raises(ValueError):
+        contratos.validar_expediente_anterior(exp, "2.0.0")
+    with pytest.raises(ValueError):
+        contratos.validar_expediente_anterior(exp, "2.1.0")

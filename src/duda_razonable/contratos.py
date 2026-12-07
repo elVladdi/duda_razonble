@@ -7,7 +7,7 @@
 # DESARROLLO     : CHATGPT
 # FECHA CREACIÓN : 2026-12-07
 # ÚLTIMA REVISIÓN: 2026-12-07
-# VERSIÓN        : 0.2.1
+# VERSIÓN        : 0.3.0
 # TAREA          : DEV-002
 # REQUERIMIENTOS : RF-01,12–16,21–26,33,47 (contratos)
 # EXPERIMENTO    : No aplica
@@ -22,6 +22,7 @@
 # 2026-12-07  0.1.1     CHATGPT   Separación de identidad lógica y archivo; integridad semántica.
 # 2026-12-07  0.2.0     CHATGPT   AUD002-01: restricciones locales compartidas y contrato 2.0.0.
 # 2026-12-07  0.2.1     CHATGPT   Precisión de rutas y unicidad de grupos de huellas.
+# 2026-12-07  0.3.0     CHATGPT   FUNC004-01: identificadores genéricos y lectura compatible 2.0.0.
 # =============================================================================
 """Contratos provisionales, serializables y sin reglas de valoración."""
 
@@ -30,7 +31,7 @@ import re
 from pathlib import PurePosixPath
 from typing import Literal, TypedDict, cast
 
-VERSION = "2.0.0"
+VERSION = "2.1.0"
 
 class Localizador(TypedDict):
     """Estructura serializable de localizador en la versión 1."""
@@ -104,7 +105,7 @@ class Duplicado(TypedDict):
 class Expediente(TypedDict):
     """Estructura serializable de expediente en la versión 1."""
 
-    schema_version: Literal["2.0.0"]
+    schema_version: Literal["2.1.0"]
     expediente_id: str
     dam: DAM | None
     documentos: list[Documento]
@@ -114,10 +115,10 @@ class Expediente(TypedDict):
     pagos: list[Pago]
 
 
-# Esquema publicado en schemas/expediente-2.0.0.json; prueba de igualdad obligatoria.
+# Esquema publicado en schemas/expediente-2.1.0.json; prueba de igualdad obligatoria.
 ESQUEMA = {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "$id": "urn:duda-razonable:expediente:2.0.0",
+    "$id": "urn:duda-razonable:expediente:2.1.0",
     "$ref": "#/$defs/Expediente",
     "$defs": {
         "Localizador": {
@@ -592,12 +593,12 @@ ESQUEMA = {
             "properties": {
                 "schema_version": {
                     "enum": [
-                        "2.0.0"
+                        "2.1.0"
                     ]
                 },
                 "expediente_id": {
                     "type": "string",
-                    "pattern": "^EXP-00[1-4]$(?![\\s\\S])"
+                    "pattern": "^(?!(?:[Cc][Oo][Nn]|[Pp][Rr][Nn]|[Aa][Uu][Xx]|[Nn][Uu][Ll]|[Cc][Oo][Mm][1-9]|[Ll][Pp][Tt][1-9])$(?![\\s\\S]))[A-Za-z0-9][A-Za-z0-9_-]{0,127}$(?![\\s\\S])"
                 },
                 "dam": {
                     "anyOf": [
@@ -722,12 +723,16 @@ def validar_estructura(valor: object, esquema: dict) -> None:
             validar_estructura(valor, esquema["then"])
 
 
+def validar_id_expediente(valor: object) -> None:
+    """Aplica la regla de ID publicada también en la CLI, sin inferir una DAM."""
+    validar_estructura(valor, ESQUEMA["$defs"]["Expediente"]["properties"]["expediente_id"])
+
+
 def validar_expediente(valor: object) -> Expediente:
     """Comprueba estructura, identidad, rutas, hashes y referencias; devuelve el contrato."""
     validar_estructura(valor, ESQUEMA)
     exp = cast(Expediente, valor)
-    if not re.fullmatch(r"EXP-00[1-4]", exp["expediente_id"]):
-        raise ValueError("identificador de expediente inválido")
+    validar_id_expediente(exp["expediente_id"])
     docs = {}
     hashes = {}
     rutas = set()
@@ -791,3 +796,23 @@ def validar_expediente(valor: object) -> Expediente:
                         or fuente["pagina"] == 0):
                     raise ValueError("referencia documental inválida")
     return exp
+
+
+def validar_expediente_anterior(valor: object, version: str) -> Expediente:
+    """Valida el inventario de la versión manifestada y proyecta 2.0.0 en memoria.
+
+    El único cambio de contrato 2.0.0 a 2.1.0 es el dominio del ID y la
+    versión. Se exige el dominio histórico antes de validar íntegramente la
+    proyección, sin modificar el objeto original ni sus bytes en disco.
+    """
+    if not isinstance(valor, dict) or valor.get("schema_version") != version:
+        raise ValueError("versión de inventario distinta del manifiesto")
+    if version == VERSION:
+        return validar_expediente(valor)
+    if version != "2.0.0":
+        raise ValueError("versión anterior incompatible")
+    if not isinstance(valor.get("expediente_id"), str) or not re.fullmatch(
+        r"EXP-00[1-4]", valor["expediente_id"]
+    ):
+        raise ValueError("identificador incompatible con contrato histórico")
+    return validar_expediente({**valor, "schema_version": VERSION})

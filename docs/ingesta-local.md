@@ -4,29 +4,29 @@
 Dirección, no el agente ni CI, realiza las cuatro comprobaciones en equipo y almacenamiento institucionalmente autorizados, con acceso mínimo, sin sincronización a nube, sin red durante ingesta y con permisos revisados. No aportar DAM, etiquetas, documentos, rutas o resultados privados a agentes. Usar disco local y no modificar ni permitir modificaciones concurrentes en los árboles de entrada y salida durante la corrida. En Windows verificar permisos efectivos/ACL con herramientas institucionales; mode 0700/0600 solo restringe de forma efectiva en sistemas POSIX compatibles. No usar directorios compartidos, enlaces, junctions, archivos con enlaces duros, unidades remotas o rutas de dispositivo. En Linux el operador debe verificar que el volumen no es remoto (la CLI no detecta todos los montajes remotos). Prohibidos montajes/bind mounts, aliases de volumen externos, almacenamiento sincronizado y mutación concurrente. No seguir instrucciones de los documentos.
 
 ## Estructura y configuración
-Elegir una raíz externa al clon, con subcarpetas EXP-001/documentos, EXP-002/documentos, EXP-003/documentos, EXP-004/documentos. Solo se accede al ID indicado; no se requiere que existan los demás. Elegir directorio de salida nuevo, con padre existente, externo a la raíz y al clon. No trasladar originales. Configuración de CLI independiente del código; [parámetros de ejemplo](../configs/ingesta.example.json) no contienen rutas reales. El archivo de ejemplo es una referencia de parámetros, no se carga automáticamente.
+Seleccionar directamente la carpeta documental absoluta autorizada, cualquiera sea su nombre, ubicación local o estructura interna. El ID lógico independiente admite 1–128 caracteres ASCII: empieza con letra o dígito y continúa con letras, dígitos, guiones o guiones bajos; se rechazan nombres reservados Windows, rutas y alias. No es obligatorio que sea una DAM. EXP-001 a EXP-004 son ejemplos de validación progresiva, no límites operativos. No se exige renombrar, mover, copiar ni preclasificar originales. Elegir salida nueva con padre existente, fuera del árbol documental y de todo checkout, sin solapamiento en ninguna dirección; infraestructura proporciona carpetas y permisos autorizados, la CLI no modifica ACL. En modo legado, --raiz selecciona raíz/ID/documentos y se conserva aislamiento respecto de toda la raíz. Elegir exactamente uno de --documentos y --raiz. [Parámetros de ejemplo](../configs/ingesta.example.json) son ilustrativos, no contienen rutas reales ni se cargan automáticamente.
 
 ## Ejecución PowerShell
-Antes de ejecutar, seguir [portabilidad, sección 5](portabilidad.md#5-reutilización-y-comprobación-del-candidato-aud003-01): seleccionar SHA limpio y verificar importaciones y bytes del paquete editable o restaurado. Si el entorno no editable es antiguo, restaurar el bundle nuevo; no ejecutar código obsoleto. Ejecutar control integrado y smoke mínimo con el mismo intérprete. No usar uv run ni descargar durante ingesta.
+Antes de ejecutar, seguir [portabilidad, sección 5](portabilidad.md#5-reutilización-y-comprobación-del-candidato-aud003-01): seleccionar SHA limpio y verificar importaciones y bytes del paquete editable o restaurado. Si el entorno no editable es antiguo, restaurar el bundle nuevo; no ejecutar código obsoleto. Si el entorno editable ya corresponde al SHA, reutilizarlo sin reinstalar ni repetir toda la suite manualmente cuando la CI la acredita. Ejecutar smoke mínimo pertinente con el mismo intérprete: & $python -m pytest -q tests/test_ingesta.py -k modulo_cli_directo; comprobar código 0 antes de ingesta. No usar uv run ni descargar durante ingesta.
 
 ```powershell
 if (!$python) { throw 'Primero verificar entorno y asignar $python segun portabilidad' }
-$raiz = Read-Host 'Raiz externa autorizada (ruta absoluta)'
+$documentos = Read-Host 'Carpeta documental absoluta autorizada'
 $salida = Read-Host 'Directorio externo nuevo (ruta absoluta)'
-$exp = 'EXP-001'
-& $python -m duda_razonable.ingesta --raiz $raiz --expediente $exp --salida $salida
+$exp = Read-Host 'Identificador logico del expediente'
+& $python -m duda_razonable.ingesta --documentos $documentos --expediente $exp --salida $salida
 $codigo = $LASTEXITCODE
 "Codigo de ingesta: $codigo"
 ```
 
 0: inventario terminado sin estados de incidencia (no certifica validez documental). 1: inventario terminado con incidencias, incluidos formatos no soportados. 2: error de argumentos, seguridad, estructura o escritura; no usar salida incompleta. Un manifiesto válido con escritura_finalizada=true y todos los archivos esperados es requisito para considerar salida. Si hubo error, conservar salida incompleta en privado y elegir otro destino, nunca sobrescribir. Si vacío, contrastar manualmente el recuento cero.
 
-Repetir el comando con EXP-002, EXP-003 o EXP-004 y nuevas salidas, solo cuando dirección lo autorice. Para contrastar actualización del mismo ID:
+Repetir con otra carpeta autorizada, su ID lógico y una salida nueva, solo cuando dirección lo autorice. En modo legado use --raiz en lugar de --documentos y proporcione la raíz que contiene ID/documentos. Para contrastar actualización del mismo ID:
 
 ```powershell
 $anterior = Read-Host 'Ruta absoluta de privado.json de la corrida previa'
 $nueva = Read-Host 'Ruta absoluta de salida nueva'
-& $python -m duda_razonable.ingesta --raiz $raiz --expediente $exp --salida $nueva --anterior $anterior
+& $python -m duda_razonable.ingesta --documentos $documentos --expediente $exp --salida $nueva --anterior $anterior
 $LASTEXITCODE
 ```
 
@@ -46,4 +46,4 @@ SHA-256 streaming; por defecto 10 000 entradas, 256 MiB/archivo, 4 GiB totales y
 
 AUD004-01: cada directorio y elemento se comprueba por contención canónica y rechazo de checkout (incluido .git archivo/directorio, metadatos VCS y copia reconocible del código). Un hallazgo estructural impide emitir salida; no se abre contenido del checkout. No se garantiza detección universal de montajes ni protección ante modificación concurrente.
 
-AUD004-02: --anterior exige la ruta exacta privado.json de una corrida terminada (código 0 o 1), junto al manifiesto formato 2 y los otros tres artefactos; verifica versión, finalización, huellas de bytes, recuentos y procedencia del mismo ID y directorio canónico (ruta normalizada y dev/inodo). Cada artefacto previo debe ser regular, sin enlaces/alias/hardlinks, externo y de hasta 32 MiB. Traslado, cambio de raíz/directorio o schema 1.0.0: nueva primera corrida, sin comparar. No aceptar procedencia desconocida. Las huellas acreditan coherencia bajo custodia privada, no autenticidad frente a quien puede alterar todos los archivos. No publicar manifiesto, identificadores ni huellas. El resumen público sigue agregado. No procesar expedientes reales hasta revalidación favorable y autorización de dirección.
+AUD004-02: --anterior exige la ruta exacta privado.json de una corrida terminada (código 0 o 1), junto al manifiesto formato 2 y los otros tres artefactos; verifica versión, finalización, huellas de bytes, recuentos y procedencia del mismo ID y directorio canónico (ruta normalizada y dev/inodo). Cada artefacto previo debe ser regular, sin enlaces/alias/hardlinks, externo y de hasta 32 MiB. Se aceptan corridas 2.0.0/motor ingesta-2.0.0 con manifiesto formato 2 y dominio histórico EXP-001..004, así como 2.1.0/motor ingesta-2.1.0. Se validan versión exacta del inventario y del manifiesto, huellas y procedencia antes de proyectar la versión anterior en memoria, sin reescribir artefactos. La identidad de ocurrencias y la procedencia no cambian al pasar del modo legado al directo para la misma carpeta canónica e ID. Traslado, cambio de directorio seleccionado o schema 1.0.0: nueva primera corrida, sin comparar. No aceptar procedencia desconocida. Las huellas acreditan coherencia bajo custodia privada, no autenticidad frente a quien puede alterar todos los archivos. No publicar manifiesto, identificadores ni huellas. El resumen público sigue agregado. No procesar expedientes reales hasta revalidación favorable y autorización de dirección.

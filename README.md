@@ -64,3 +64,5 @@ La importación debe imprimir `0.1.0` y `git status --short` debe quedar vacío.
 [Protocolo de validación y comandos PowerShell](docs/ingesta-local.md). [Contratos versionados](schemas/README.md). No hay aprobación ni validación de expedientes reales todavía; no enviar datos a GitHub o a agentes.
 
 Para el candidato corregido, use [verificación de identidad y reutilización editable/restaurada](docs/portabilidad.md#5-reutilización-y-comprobación-del-candidato-aud003-01) antes de cualquier ingesta. El bundle nuevo incluye archivos técnicos de la suite actual; un paquete 0.1.0 antiguo no acredita el SHA candidato. Ingesta real sujeta a revisión y autorización.
+
+**Entrada directa (FUNC004-01):** `python -m duda_razonable.ingesta --documentos RUTA_ABSOLUTA --expediente CASO-005 --salida RUTA_NUEVA` (ejemplo ficticio; usar el intérprete verificado). Se mantiene `--raiz` como modo legado; los cuatro EXP son ejemplos, no límites del motor. Reutilizar el entorno editable si corresponde al SHA candidato. No reorganizar originales. Solo carpetas locales autorizadas por infraestructura y salidas externas; véase [guía de ingesta](docs/ingesta-local.md).

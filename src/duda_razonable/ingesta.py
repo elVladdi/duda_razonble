@@ -7,7 +7,7 @@
 # DESARROLLO     : CHATGPT
 # FECHA CREACIÓN : 2026-12-07
 # ÚLTIMA REVISIÓN: 2026-12-07
-# VERSIÓN        : 0.2.1
+# VERSIÓN        : 0.3.0
 # TAREA          : DEV-004
 # REQUERIMIENTOS : RF-01–06,42,51 (parcial)
 # EXPERIMENTO    : No aplica
@@ -23,6 +23,7 @@
 # 2026-12-07  0.1.2     CHATGPT   Protección de copias sin Git e identidad separada.
 # 2026-12-07  0.2.0     CHATGPT   AUD004-01/02: aislamiento transitivo, manifiesto y procedencia verificables.
 # 2026-12-07  0.2.1     CHATGPT   Validación completa de estructura de manifiesto y preflight de metadatos VCS.
+# 2026-12-07  0.3.0     CHATGPT   FUNC004-01: entrada directa y legado con ID general y seguridad común.
 # =============================================================================
 """Ingesta local de solo lectura; CLI offline y códigos 0, 1 o 2.
 
@@ -50,9 +51,12 @@ from duda_razonable.contratos import (
     identificador,
     identificador_archivo,
     validar_expediente,
+    validar_expediente_anterior,
+    validar_id_expediente,
 )
 
-MOTOR = "ingesta-2.0.0"
+MOTOR = "ingesta-2.1.0"
+VERSIONES_ANTERIORES = {"2.0.0": "ingesta-2.0.0", VERSION: MOTOR}
 FORMATO_MANIFIESTO = 2
 ARTEFACTOS = ("privado.json", "cambios-privado.json", "resumen-publicable.json", "resumen.md")
 METADATOS_VCS = {".git", ".hg", ".svn", ".bzr", ".gitmodules", ".gitignore", ".gitattributes", ".github"}
@@ -151,25 +155,37 @@ def fuera_clon(ruta: Path) -> None:
             raise Seguridad("ruta dentro de clon")
 
 
-def preparar(raiz: Path, expediente: str, salida: Path, anterior: Path | None) -> Path:
-    """Comprueba aislamiento y colisiones antes de cualquier escritura."""
-    if not re.fullmatch(r"EXP-00[1-4]", expediente):
-        raise Seguridad("expediente inválido")
-    raiz = comprobar_ruta(raiz)
+def preparar(raiz: Path | None, expediente: str, salida: Path, anterior: Path | None,
+             *, documentos: Path | None = None) -> Path:
+    """Valida ambos modos con el mismo aislamiento; el ID no forma ruta directa."""
+    try:
+        validar_id_expediente(expediente)
+    except ValueError:
+        raise Seguridad("identificador de expediente inválido") from None
+    if (raiz is None) == (documentos is None):
+        raise Seguridad("seleccione exactamente una entrada")
+    entrada = comprobar_ruta(raiz if raiz is not None else documentos)
     salida = comprobar_ruta(salida, nueva=True)
-    fuera_clon(raiz)
+    fuera_clon(entrada)
     fuera_clon(salida)
-    if not raiz.is_dir() or salida.exists() or dentro(salida, raiz) or dentro(raiz, salida):
+    if not entrada.is_dir():
+        raise Seguridad("entrada no es directorio")
+    if salida.exists() or dentro(salida, entrada) or dentro(entrada, salida):
         raise Seguridad("entrada y salida incompatibles")
-    documentos = comprobar_ruta(raiz / expediente / "documentos")
-    if not dentro(documentos, raiz) or not documentos.is_dir():
+    if raiz is not None:
+        documentos = comprobar_ruta(entrada / expediente / "documentos")
+        if not dentro(documentos, entrada) or documentos.parent.name != expediente:
+            raise Seguridad("segmento de expediente no canónico")
+    else:
+        documentos = entrada
+    if not documentos.is_dir():
         raise Seguridad("documentos no es directorio")
-    fuera_clon(documentos)
+    elemento_documental(documentos, documentos)
     if anterior is not None:
         anterior = comprobar_ruta(anterior)
         fuera_clon(anterior)
         if (anterior.name != "privado.json"
-                or dentro(anterior.parent, raiz) or dentro(raiz, anterior.parent)
+                or dentro(anterior.parent, entrada) or dentro(entrada, anterior.parent)
                 or dentro(anterior.parent, salida) or dentro(salida, anterior.parent)
                 or not anterior.is_file() or anterior.lstat().st_nlink != 1):
             raise Seguridad("inventario anterior inseguro")
@@ -404,7 +420,9 @@ def cargar_anterior(ruta: Path | None, origen: str, expediente: str) -> tuple[Ex
                        "artefactos_sha256"}
     if (not isinstance(m, dict) or set(m) != claves_resumen | claves_privadas
             or m.get("formato_manifiesto") != FORMATO_MANIFIESTO
-            or m.get("schema_version") != VERSION or m.get("motor") != MOTOR
+            or not isinstance(m.get("schema_version"), str)
+            or m["schema_version"] not in VERSIONES_ANTERIORES
+            or m.get("motor") != VERSIONES_ANTERIORES[m["schema_version"]]
             or m.get("paquete") != __version__ or m.get("escritura_finalizada") is not True
             or m.get("expediente_id") != expediente or m.get("procedencia_privada") != origen
             or m.get("estado") not in ("completo", "parcial")):
@@ -437,7 +455,7 @@ def cargar_anterior(ruta: Path | None, origen: str, expediente: str) -> tuple[Ex
             raise Seguridad("huella de artefacto incorrecta")
         if nombre.endswith(".json"):
             datos[nombre] = json.loads(contenido)
-    exp = validar_expediente(datos["privado.json"])
+    exp = validar_expediente_anterior(datos["privado.json"], m["schema_version"])
     estados = dict(sorted(Counter(d["estado"] for d in exp["documentos"]).items()))
     resumen = datos["resumen-publicable.json"]
     cambios = datos["cambios-privado.json"]
@@ -490,7 +508,9 @@ class ParserSeguro(argparse.ArgumentParser):
 def main(argv: list[str] | None = None) -> int:
     """Ejecuta ingesta; 0 completo sin incidencias, 1 parcial, 2 error estructural."""
     parser = ParserSeguro(description="Inventario local sin extracción ni red")
-    parser.add_argument("--raiz", required=True, type=Path)
+    entrada = parser.add_mutually_exclusive_group(required=True)
+    entrada.add_argument("--documentos", type=Path, help="Carpeta documental absoluta seleccionada")
+    entrada.add_argument("--raiz", type=Path, help="Modo legado: raíz/ID/documentos")
     parser.add_argument("--expediente", required=True)
     parser.add_argument("--salida", required=True, type=Path)
     parser.add_argument("--anterior", type=Path)
@@ -504,8 +524,8 @@ def main(argv: list[str] | None = None) -> int:
                    ("max_entradas", "max_bytes", "max_total", "max_profundidad")}
         if any(v <= 0 for v in limites.values()):
             raise Seguridad("límites inválidos")
-        documentos = preparar(args.raiz, args.expediente, args.salida, args.anterior)
-        args.raiz = comprobar_ruta(args.raiz)
+        documentos = preparar(args.raiz, args.expediente, args.salida, args.anterior,
+                             documentos=args.documentos)
         args.salida = comprobar_ruta(args.salida, nueva=True)
         if args.anterior is not None:
             args.anterior = comprobar_ruta(args.anterior)
@@ -523,7 +543,9 @@ def main(argv: list[str] | None = None) -> int:
             "comparacion": anterior is not None,
             "cambios": {k: len(v) for k, v in cambios.items()},
         }
-        preparar(args.raiz, args.expediente, args.salida, args.anterior)
+        if preparar(args.raiz, args.expediente, args.salida, args.anterior,
+                    documentos=args.documentos) != documentos:
+            raise Seguridad("entrada modificada")
         args.salida.mkdir(mode=0o700)
         escribir(args.salida / "privado.json", exp)
         escribir(args.salida / "cambios-privado.json", cambios)
@@ -542,8 +564,15 @@ def main(argv: list[str] | None = None) -> int:
             "manifiesto_anterior_sha256": manifiesto_anterior,
             "artefactos_sha256": {n: huella_archivo(args.salida / n) for n in ARTEFACTOS},
         })
-    except (OSError, ValueError, RecursionError):
-        print("Ingesta detenida: ruta, seguridad, contrato o escritura inválida.", file=sys.stderr)
+    except Seguridad as error:
+        # Los mensajes de Seguridad son literales internos, nunca rutas ni IDs.
+        print(f"Ingesta detenida: {error}.", file=sys.stderr)
+        return 2
+    except OSError:
+        print("Ingesta detenida: acceso, ruta o escritura no disponible.", file=sys.stderr)
+        return 2
+    except (ValueError, RecursionError):
+        print("Ingesta detenida: contrato, datos históricos o parámetros inválidos.", file=sys.stderr)
         return 2
     print(json.dumps(agregado, ensure_ascii=True))
     return 1 if parcial else 0

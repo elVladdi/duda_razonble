@@ -9,7 +9,7 @@
 #
 # FECHA CREACIÓN : 2026-12-07
 # ÚLTIMA REVISIÓN: 2026-12-07
-# VERSIÓN        : 0.2.0
+# VERSIÓN        : 0.2.1
 #
 # TAREA          : DEV-003
 # REQUERIMIENTOS : No aplica
@@ -25,6 +25,7 @@
 # Fecha       Versión   Autor     Descripción
 # 2026-12-07  0.1.0     CODEX     Casos de privacidad, integridad, asignación y selección de wheels.
 # 2026-12-07  0.2.0     CHATGPT   Pruebas de archive por SHA y destino externo [AUD003-01].
+# 2026-12-07  0.2.1     CHATGPT   FUNC004-01: comprobar esquema nuevo e histórico en archive.
 # =============================================================================
 """Casos pequeños de DEV-001A; no descargan distribuciones ni requieren equipos físicos."""
 
@@ -140,7 +141,7 @@ def test_archive_lista_positiva(tmp_path: Path) -> None:
     subprocess.run([*git, "config", "user.email", "prueba@example.invalid"], check=True)
     subprocess.run([*git, "config", "user.name", "Prueba"], check=True)
     permitidas = set(modulo["RUTAS"])
-    necesarias = {"schemas/expediente-2.0.0.json", "configs/ingesta.example.json",
+    necesarias = {"schemas/expediente-2.1.0.json", "schemas/expediente-2.0.0.json", "configs/ingesta.example.json",
                  "docs/ingesta-local.md", "scripts/check.py", "tests/test_contratos.py",
                  "tests/test_ingesta.py", "tests/test_portabilidad.py"}
     assert necesarias <= permitidas

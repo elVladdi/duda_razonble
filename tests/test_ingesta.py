@@ -7,7 +7,7 @@
 # DESARROLLO     : CHATGPT
 # FECHA CREACIÓN : 2026-12-07
 # ÚLTIMA REVISIÓN: 2026-12-07
-# VERSIÓN        : 0.2.1
+# VERSIÓN        : 0.3.0
 # TAREA          : DEV-004
 # REQUERIMIENTOS : RF-01–06,42,51 (parcial)
 # EXPERIMENTO    : No aplica
@@ -22,9 +22,11 @@
 # 2026-12-07  0.1.1     CHATGPT   Pruebas de módulo ejecutable y copia restaurada.
 # 2026-12-07  0.2.0     CHATGPT   Regresiones de checkout transitivo y comparación histórica.
 # 2026-12-07  0.2.1     CHATGPT   Casos de manifiesto con campos ausentes e incompatibles.
+# 2026-12-07  0.3.0     CHATGPT   FUNC004-01: regresiones de modo directo y compatibilidad de corridas.
 # =============================================================================
 """Pruebas de ingesta con archivos ficticios mínimos y sin datos reales."""
 
+import hashlib
 import json
 import os
 import subprocess
@@ -107,7 +109,7 @@ def test_cambios(tmp_path: Path) -> None:
                   expediente="EXP-002") == 2
 
 
-@pytest.mark.parametrize("id_exp", ["../EXP-002", "EXP-001/../EXP-002", "EXP-005", "C:EXP-001"])
+@pytest.mark.parametrize("id_exp", ["../EXP-002", "EXP-001/../EXP-002", "", "C:EXP-001"])
 def test_id(tmp_path: Path, id_exp: str) -> None:
     """Rechaza identificadores manipulados antes de crear salida."""
     raiz, _ = estructura(tmp_path)
@@ -315,3 +317,170 @@ def test_anterior_parcial_finalizado(tmp_path: Path, capsys: pytest.CaptureFixtu
     for secreto in (m["procedencia_privada"], m["manifiesto_anterior_sha256"],
                     *m["artefactos_sha256"].values()):
         assert secreto not in publicable and secreto not in consola
+
+
+def directo(docs: Path, salida: Path, *extra: str, expediente: str = "CASO-005") -> int:
+    """Ejecuta la misma CLI con selección directa de carpeta."""
+    return ingesta.main(["--documentos", str(docs), "--expediente", expediente,
+                         "--salida", str(salida), *extra])
+
+
+@pytest.mark.parametrize("id_exp", ["EXP-005", "CASO-005", "REF_000-2030-000001"])
+def test_directo_generico(tmp_path: Path, capsys: pytest.CaptureFixture, id_exp: str) -> None:
+    """Selecciona una carpeta arbitraria sin recorrer los casos vecinos."""
+    docs = tmp_path / "entrada libre" / "archivos seleccionados"
+    sub = docs / "sub carpeta"
+    sub.mkdir(parents=True)
+    (sub / "a.txt").write_bytes(b"a")
+    (docs.parent / "fuera.txt").write_bytes(b"fuera")
+    salida = tmp_path / "s"
+    assert directo(docs, salida, expediente=id_exp) == 0
+    exp = leer(salida)
+    assert exp["expediente_id"] == id_exp
+    assert [d["ruta"] for d in exp["documentos"]] == ["sub carpeta/a.txt"]
+    assert (sub / "a.txt").read_bytes() == b"a"
+    assert id_exp not in capsys.readouterr().out
+    assert id_exp not in (salida / "resumen-publicable.json").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("id_exp", ["", "../x", "a/b", "a\\b", "a:b", "a\0b",
+                                     "a\nb", "a.", "a ", "a~1", "CON", "com1", "a" * 129])
+def test_directo_id_invalido(tmp_path: Path, id_exp: str) -> None:
+    """No admite IDs manipulados ni dispositivos Windows, aun en modo directo."""
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    salida = tmp_path / "s"
+    assert directo(docs, salida, expediente=id_exp) == 2
+    assert not salida.exists()
+
+
+@pytest.mark.parametrize("ambos", [True, False])
+def test_modo_exclusivo(tmp_path: Path, ambos: bool) -> None:
+    """Exige exactamente una opción de entrada, antes de acceder o escribir."""
+    salida = tmp_path / "s"
+    argv = ["--expediente", "CASO-005", "--salida", str(salida)]
+    if ambos:
+        argv.extend(["--raiz", str(tmp_path), "--documentos", str(tmp_path)])
+    with pytest.raises(SystemExit) as error:
+        ingesta.main(argv)
+    assert error.value.code == 2
+    assert not salida.exists()
+
+
+def test_equivalencia_modos(tmp_path: Path) -> None:
+    """Conserva identidad e inventario al cambiar de modo con el mismo caso."""
+    raiz = tmp_path / "casos"
+    docs = raiz / "CASO-005" / "documentos"
+    docs.mkdir(parents=True)
+    (docs / "a.txt").write_bytes(b"a")
+    (docs / "b.txt").write_bytes(b"a")
+    s1, s2 = tmp_path / "s1", tmp_path / "s2"
+    assert correr(raiz, s1, expediente="CASO-005") == 0
+    assert directo(docs, s2, "--anterior", str(s1 / "privado.json")) == 0
+    assert leer(s1) == leer(s2)
+    assert len(leer(s2, "cambios-privado.json")["igual"]) == 2
+    assert leer(s1, "manifiesto.json")["procedencia_privada"] == leer(s2, "manifiesto.json")["procedencia_privada"]
+    otra = raiz / "otra"
+    otra.mkdir()
+    s3 = tmp_path / "s3"
+    assert directo(otra, s3, "--anterior", str(s1 / "privado.json")) == 2
+    assert not s3.exists()
+
+
+@pytest.mark.parametrize("riesgo", ["interna", "ancestro", "checkout", "repositorio", "enlace", "hardlink"])
+def test_directo_aislamiento(tmp_path: Path, riesgo: str) -> None:
+    """Conserva exclusión, controles de enlace y ausencia de salida."""
+    docs = tmp_path / "entrada" / "seleccion"
+    docs.mkdir(parents=True)
+    salida = tmp_path / "s"
+    if riesgo == "interna":
+        salida = docs / "s"
+    elif riesgo == "ancestro":
+        salida = docs.parent
+    elif riesgo == "checkout":
+        clon = tmp_path / "clon"
+        (clon / ".git").mkdir(parents=True)
+        salida = clon / "s"
+    elif riesgo == "repositorio":
+        (docs / "anidado" / ".git").mkdir(parents=True)
+    else:
+        ajeno = tmp_path / "ajeno.txt"
+        ajeno.write_bytes(b"a")
+        try:
+            if riesgo == "enlace":
+                (docs / "enlace").symlink_to(ajeno)
+            else:
+                os.link(ajeno, docs / "enlace")
+        except OSError:
+            pytest.skip("plataforma sin permiso para crear enlace")
+    assert directo(docs, salida) == 2
+    if riesgo != "ancestro":
+        assert not salida.exists()
+    else:
+        assert list(salida.iterdir()) == [docs]
+
+
+def convertir_fixture_20(salida: Path) -> None:
+    """Construye una corrida mínima histórica con sus huellas recalculadas."""
+    manifiesto = leer(salida, "manifiesto.json")
+    for nombre in ("privado.json", "resumen-publicable.json"):
+        datos = leer(salida, nombre)
+        datos["schema_version"] = "2.0.0"
+        if nombre == "resumen-publicable.json":
+            datos["motor"] = "ingesta-2.0.0"
+        (salida / nombre).write_text(json.dumps(datos), encoding="utf-8")
+    resumen = (salida / "resumen.md").read_text(encoding="utf-8")
+    (salida / "resumen.md").write_text(resumen.replace("2.1.0", "2.0.0"), encoding="utf-8")
+    manifiesto.update(schema_version="2.0.0", motor="ingesta-2.0.0")
+    manifiesto["artefactos_sha256"] = {
+        n: hashlib.sha256((salida / n).read_bytes()).hexdigest() for n in ingesta.ARTEFACTOS
+    }
+    (salida / "manifiesto.json").write_text(json.dumps(manifiesto), encoding="utf-8")
+
+
+@pytest.mark.parametrize("alteracion", ["ninguna", "huella", "version", "motor", "id_historico", "origen"])
+def test_directo_anterior_20(tmp_path: Path, alteracion: str) -> None:
+    """Lee corrida histórica compatible sin reescribirla y rechaza inconsistencias."""
+    raiz, docs = estructura(tmp_path)
+    id_exp = "CASO-005" if alteracion == "id_historico" else "EXP-001"
+    (docs / "a.txt").write_bytes(b"a")
+    s1, s2 = tmp_path / "s1", tmp_path / "s2"
+    assert directo(docs, s1, expediente=id_exp) == 0
+    convertir_fixture_20(s1)
+    if alteracion == "huella":
+        p = s1 / "privado.json"
+        p.write_bytes(p.read_bytes() + b" ")
+    elif alteracion in ("version", "motor"):
+        m = leer(s1, "manifiesto.json")
+        if alteracion == "version":
+            m["schema_version"] = "2.1.0"
+            m["motor"] = "ingesta-2.1.0"
+        else:
+            m["motor"] = "ingesta-2.1.0"
+        (s1 / "manifiesto.json").write_text(json.dumps(m), encoding="utf-8")
+    elif alteracion == "origen":
+        docs = raiz / "EXP-002" / "documentos"
+    antes = {p.name: p.read_bytes() for p in s1.iterdir()}
+    codigo = directo(docs, s2, "--anterior", str(s1 / "privado.json"), expediente=id_exp)
+    assert {p.name: p.read_bytes() for p in s1.iterdir()} == antes
+    if alteracion == "ninguna":
+        assert codigo == 0
+        assert leer(s2)["schema_version"] == "2.1.0"
+        assert len(leer(s2, "cambios-privado.json")["igual"]) == 1
+        assert leer(s2, "manifiesto.json")["manifiesto_anterior_sha256"] == hashlib.sha256(antes["manifiesto.json"]).hexdigest()
+    else:
+        assert codigo == 2
+        assert not s2.exists()
+
+
+def test_modulo_cli_directo(tmp_path: Path) -> None:
+    """Smoke directo con ruta con espacios y un ID fuera de los cuatro ejemplos."""
+    docs = tmp_path / "entrada libre"
+    docs.mkdir()
+    (docs / "a.txt").write_bytes(b"a")
+    salida = tmp_path / "s"
+    p = subprocess.run([sys.executable, "-m", "duda_razonable.ingesta",
+                        "--documentos", str(docs), "--expediente", "CASO-005",
+                        "--salida", str(salida)], capture_output=True, text=True)
+    assert p.returncode == 0, p.stderr
+    assert leer(salida)["expediente_id"] == "CASO-005"
