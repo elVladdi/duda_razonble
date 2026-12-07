@@ -7,7 +7,7 @@
 # DESARROLLO     : CHATGPT
 # FECHA CREACIÓN : 2026-12-07
 # ÚLTIMA REVISIÓN: 2026-12-07
-# VERSIÓN        : 0.1.2
+# VERSIÓN        : 0.2.0
 # TAREA          : DEV-004
 # REQUERIMIENTOS : RF-01–06,42,51 (parcial)
 # EXPERIMENTO    : No aplica
@@ -21,6 +21,7 @@
 # 2026-12-07  0.1.0     CHATGPT   Implementación inicial.
 # 2026-12-07  0.1.1     CHATGPT   Normalización y límites de rutas; manifiesto final.
 # 2026-12-07  0.1.2     CHATGPT   Protección de copias sin Git e identidad separada.
+# 2026-12-07  0.2.0     CHATGPT   AUD004-01/02: aislamiento transitivo, manifiesto y procedencia verificables.
 # =============================================================================
 """Ingesta local de solo lectura; CLI offline y códigos 0, 1 o 2.
 
@@ -50,7 +51,10 @@ from duda_razonable.contratos import (
     validar_expediente,
 )
 
-MOTOR = "ingesta-1.0.0"
+MOTOR = "ingesta-2.0.0"
+FORMATO_MANIFIESTO = 2
+ARTEFACTOS = ("privado.json", "cambios-privado.json", "resumen-publicable.json", "resumen.md")
+METADATOS_VCS = {".git", ".hg", ".svn", ".bzr", ".gitmodules", ".gitignore", ".gitattributes", ".github"}
 BLOQUE = 1024 * 1024
 
 
@@ -100,12 +104,39 @@ def dentro(ruta: Path, raiz: Path) -> bool:
     return ruta == raiz or ruta.is_relative_to(raiz)
 
 
+def existe_marcador(ruta: Path) -> bool:
+    """Detecta incluso un enlace roto sin abrir el contenido del marcador."""
+    try:
+        ruta.lstat()
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    return True
+
+
 def es_clon(ruta: Path) -> bool:
-    """Reconoce Git y copias de código restauradas sin metadatos Git."""
-    return (ruta / ".git").exists() or (
-        (ruta / "pyproject.toml").is_file()
-        and (ruta / "src" / "duda_razonable").is_dir()
-    )
+    """Reconoce metadatos VCS y copias de código sin seguir enlaces."""
+    if any(existe_marcador(ruta / n) for n in (".git", ".hg", ".svn", ".bzr")):
+        return True
+    if not existe_marcador(ruta / "pyproject.toml"):
+        return False
+    try:
+        info = (ruta / "src").lstat()
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    if es_enlace(info) or not stat.S_ISDIR(info.st_mode):
+        return False
+    return existe_marcador(ruta / "src" / "duda_razonable")
+
+
+def elemento_documental(ruta: Path, raiz: Path) -> Path:
+    """Verifica contención canónica y exclusión transitiva antes de abrir contenido."""
+    canonica = comprobar_ruta(ruta)
+    if not dentro(canonica, raiz) or canonica != ruta:
+        raise Seguridad("elemento fuera de raíz o alias")
+    if canonica.name.casefold() in METADATOS_VCS:
+        raise Seguridad("metadatos de control de versiones")
+    fuera_clon(canonica)
+    return canonica
 
 
 def fuera_clon(ruta: Path) -> None:
@@ -130,12 +161,15 @@ def preparar(raiz: Path, expediente: str, salida: Path, anterior: Path | None) -
     if not raiz.is_dir() or salida.exists() or dentro(salida, raiz) or dentro(raiz, salida):
         raise Seguridad("entrada y salida incompatibles")
     documentos = comprobar_ruta(raiz / expediente / "documentos")
-    if not documentos.is_dir():
+    if not dentro(documentos, raiz) or not documentos.is_dir():
         raise Seguridad("documentos no es directorio")
+    fuera_clon(documentos)
     if anterior is not None:
         anterior = comprobar_ruta(anterior)
         fuera_clon(anterior)
-        if (dentro(anterior, raiz) or dentro(anterior, salida)
+        if (anterior.name != "privado.json"
+                or dentro(anterior.parent, raiz) or dentro(raiz, anterior.parent)
+                or dentro(anterior.parent, salida) or dentro(salida, anterior.parent)
                 or not anterior.is_file() or anterior.lstat().st_nlink != 1):
             raise Seguridad("inventario anterior inseguro")
     return documentos
@@ -206,7 +240,7 @@ class AccesoLocal:
             doc.update(estado="limite", motivo="limite_bytes")
             return doc
         try:
-            comprobar_ruta(ruta)
+            elemento_documental(ruta, self.documentos)
             flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
             flags |= getattr(os, "O_NONBLOCK", 0)
             fd = os.open(ruta, flags)
@@ -233,7 +267,7 @@ class AccesoLocal:
                         cabecera = bloque[:16]
                     h.update(bloque)
                 final = os.fstat(archivo.fileno())
-            comprobar_ruta(ruta)
+            elemento_documental(ruta, self.documentos)
             if (identidad(final) != identidad(info) or identidad(ruta.lstat()) != identidad(info)
                     or cantidad != info.st_size):
                 doc.update(estado="modificado", motivo="cambio_durante_lectura")
@@ -253,7 +287,7 @@ class AccesoLocal:
         self.leidos = 0
         while pendientes:
             carpeta, profundidad = pendientes.pop()
-            comprobar_ruta(carpeta)
+            elemento_documental(carpeta, self.documentos)
             if profundidad > self.max_profundidad:
                 raise Seguridad("límite de profundidad")
             hijos = []
@@ -271,6 +305,7 @@ class AccesoLocal:
                     raise Seguridad("entrada no verificable") from None
                 if es_enlace(info):
                     raise Seguridad("enlace dentro de expediente")
+                elemento_documental(ruta, self.documentos)
                 if stat.S_ISDIR(info.st_mode):
                     pendientes.append((ruta, profundidad + 1))
                 elif stat.S_ISREG(info.st_mode):
@@ -321,15 +356,85 @@ def comparar(actual: Expediente, anterior: Expediente | None) -> dict[str, list[
     return cambios
 
 
-def cargar_anterior(ruta: Path | None) -> Expediente | None:
-    """Carga un inventario privado anterior con tamaño máximo y validación de contrato."""
-    if ruta is None:
-        return None
-    with ruta.open("rb") as archivo:
+def procedencia(documentos: Path, expediente: str) -> str:
+    """Vincula privadamente ID, ruta canónica y directorio físico local.
+
+    El traslado o reemplazo del directorio exige una nueva primera corrida.
+    No es una credencial ni una autenticación frente a manipulación concertada.
+    """
+    info = documentos.stat()
+    datos = [os.path.normcase(str(documentos)), expediente, info.st_dev, info.st_ino]
+    return hashlib.sha256(json.dumps(datos, ensure_ascii=True).encode("ascii")).hexdigest()
+
+
+def leer_artefacto(ruta: Path, carpeta: Path) -> bytes:
+    """Lee un artefacto privado regular, único, externo y acotado a 32 MiB."""
+    canonica = comprobar_ruta(ruta)
+    fuera_clon(canonica)
+    if canonica.parent != carpeta or canonica != ruta:
+        raise Seguridad("alias de artefacto anterior")
+    info = canonica.lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > 32 * BLOQUE:
+        raise Seguridad("artefacto anterior inseguro o excesivo")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+    with os.fdopen(os.open(canonica, flags), "rb") as archivo:
+        if identidad(os.fstat(archivo.fileno())) != identidad(info):
+            raise Seguridad("artefacto sustituido")
         datos = archivo.read(32 * BLOQUE + 1)
-    if len(datos) > 32 * BLOQUE:
-        raise Seguridad("inventario anterior demasiado grande")
-    return validar_expediente(json.loads(datos))
+        if (len(datos) != info.st_size or len(datos) > 32 * BLOQUE
+                or identidad(os.fstat(archivo.fileno())) != identidad(info)):
+            raise Seguridad("artefacto modificado")
+    return datos
+
+
+def cargar_anterior(ruta: Path | None, origen: str, expediente: str) -> tuple[Expediente | None, str | None]:
+    """Acepta solo una corrida terminada, compatible y vinculada al mismo caso."""
+    if ruta is None:
+        return None, None
+    carpeta = ruta.parent
+    bytes_manifiesto = leer_artefacto(carpeta / "manifiesto.json", carpeta)
+    m = json.loads(bytes_manifiesto)
+    if (not isinstance(m, dict) or m.get("formato_manifiesto") != FORMATO_MANIFIESTO
+            or m.get("schema_version") != VERSION or m.get("motor") != MOTOR
+            or m.get("paquete") != __version__ or m.get("escritura_finalizada") is not True
+            or m.get("expediente_id") != expediente or m.get("procedencia_privada") != origen
+            or m.get("estado") not in ("completo", "parcial")):
+        raise Seguridad("manifiesto incompatible o procedencia distinta")
+    huellas = m.get("artefactos_sha256")
+    if not isinstance(huellas, dict) or set(huellas) != set(ARTEFACTOS):
+        raise Seguridad("artefactos incompletos")
+    datos = {}
+    for nombre in ARTEFACTOS:
+        contenido = leer_artefacto(carpeta / nombre, carpeta)
+        if hashlib.sha256(contenido).hexdigest() != huellas[nombre]:
+            raise Seguridad("huella de artefacto incorrecta")
+        if nombre.endswith(".json"):
+            datos[nombre] = json.loads(contenido)
+    exp = validar_expediente(datos["privado.json"])
+    estados = dict(sorted(Counter(d["estado"] for d in exp["documentos"]).items()))
+    resumen = datos["resumen-publicable.json"]
+    cambios = datos["cambios-privado.json"]
+    if (not isinstance(resumen, dict) or not isinstance(cambios, dict)
+            or set(cambios) != {"nuevo", "retirado", "modificado", "igual", "indeterminado"}
+            or any(not isinstance(v, list) or any(not isinstance(x, str) for x in v)
+                   for v in cambios.values())
+            or exp["expediente_id"] != expediente
+            or m.get("archivos") != len(exp["documentos"])
+            or m.get("estados") != estados
+            or m.get("grupos_duplicados") != len(exp["duplicados"])
+            or m.get("estado") != ("parcial" if any(k != "inventariado" for k in estados) else "completo")
+            or m.get("cambios") != {k: len(v) for k, v in cambios.items()}
+            or set(resumen) != {"schema_version", "motor", "paquete", "estado", "archivos",
+                                "estados", "grupos_duplicados", "comparacion", "cambios"}
+            or any(m.get(k) != v for k, v in resumen.items())):
+        raise Seguridad("metadatos de corrida inconsistentes")
+    return exp, hashlib.sha256(bytes_manifiesto).hexdigest()
+
+
+def huella_archivo(ruta: Path) -> str:
+    """Calcula la huella de los bytes emitidos sin cargar todo el archivo."""
+    with ruta.open("rb") as archivo:
+        return hashlib.file_digest(archivo, "sha256").hexdigest()
 
 
 def escribir(ruta: Path, datos: object) -> None:
@@ -370,9 +475,8 @@ def main(argv: list[str] | None = None) -> int:
         args.salida = comprobar_ruta(args.salida, nueva=True)
         if args.anterior is not None:
             args.anterior = comprobar_ruta(args.anterior)
-        anterior = cargar_anterior(args.anterior)
-        if anterior is not None and anterior["expediente_id"] != args.expediente:
-            raise Seguridad("cruce de expedientes")
+        origen = procedencia(documentos, args.expediente)
+        anterior, manifiesto_anterior = cargar_anterior(args.anterior, origen, args.expediente)
         exp = crear_inventario(AccesoLocal(documentos, **limites), args.expediente)
         cambios = comparar(exp, anterior)
         estados = dict(sorted(Counter(d["estado"] for d in exp["documentos"]).items()))
@@ -399,6 +503,10 @@ def main(argv: list[str] | None = None) -> int:
         escribir(args.salida / "manifiesto.json", {
             **agregado, "fecha_utc": datetime.now(timezone.utc).isoformat(),
             "limites": limites, "escritura_finalizada": True,
+            "formato_manifiesto": FORMATO_MANIFIESTO,
+            "expediente_id": args.expediente, "procedencia_privada": origen,
+            "manifiesto_anterior_sha256": manifiesto_anterior,
+            "artefactos_sha256": {n: huella_archivo(args.salida / n) for n in ARTEFACTOS},
         })
     except (OSError, ValueError, RecursionError):
         print("Ingesta detenida: ruta, seguridad, contrato o escritura inválida.", file=sys.stderr)

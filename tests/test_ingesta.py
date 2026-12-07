@@ -7,7 +7,7 @@
 # DESARROLLO     : CHATGPT
 # FECHA CREACIÓN : 2026-12-07
 # ÚLTIMA REVISIÓN: 2026-12-07
-# VERSIÓN        : 0.1.1
+# VERSIÓN        : 0.2.0
 # TAREA          : DEV-004
 # REQUERIMIENTOS : RF-01–06,42,51 (parcial)
 # EXPERIMENTO    : No aplica
@@ -20,6 +20,7 @@
 # Fecha       Versión   Autor     Descripción
 # 2026-12-07  0.1.0     CHATGPT   Implementación inicial.
 # 2026-12-07  0.1.1     CHATGPT   Pruebas de módulo ejecutable y copia restaurada.
+# 2026-12-07  0.2.0     CHATGPT   Regresiones de checkout transitivo y comparación histórica.
 # =============================================================================
 """Pruebas de ingesta con archivos ficticios mínimos y sin datos reales."""
 
@@ -216,3 +217,95 @@ def test_modulo_cli(tmp_path: Path) -> None:
                         "--salida", str(salida)], capture_output=True, text=True)
     assert p.returncode == 0, p.stderr
     assert leer(salida)["documentos"][0]["estado"] == "inventariado"
+
+
+@pytest.mark.parametrize("clase", ["git_dir", "git_file", "copia", "metadato"])
+@pytest.mark.parametrize("anidado", [False, True])
+def test_checkout_transitivo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                             clase: str, anidado: bool) -> None:
+    """Rechaza checkout/copia/metadatos antes de abrir sus archivos."""
+    raiz, docs = estructura(tmp_path)
+    carpeta = docs / "interno" if anidado else docs
+    carpeta.mkdir(exist_ok=True)
+    (carpeta / "a.txt").write_bytes(b"tecnico")
+    if clase == "git_dir":
+        (carpeta / ".git").mkdir()
+    elif clase == "git_file":
+        (carpeta / ".git").write_text("gitdir: ejemplo", encoding="utf-8")
+    elif clase == "copia":
+        (carpeta / "src" / "duda_razonable").mkdir(parents=True)
+        (carpeta / "pyproject.toml").touch()
+    else:
+        (carpeta / ".gitignore").touch()
+    abrir = os.open
+
+    def vigilar(ruta: Path, *args: object, **kwargs: object) -> int:
+        """No permite lectura del árbol técnico durante el rechazo."""
+        assert not Path(ruta).is_relative_to(carpeta)
+        return abrir(ruta, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", vigilar)
+    salida = tmp_path / "s"
+    assert correr(raiz, salida) == 2
+    assert not salida.exists()
+
+
+def test_fuera_canonico(tmp_path: Path) -> None:
+    """Rechaza un elemento canónico ajeno al árbol permitido."""
+    raiz, docs = estructura(tmp_path)
+    with pytest.raises(ingesta.Seguridad):
+        ingesta.elemento_documental(raiz / "EXP-002" / "documentos", docs)
+
+
+@pytest.mark.parametrize("alteracion", ["sin_manifiesto", "incompleto", "alterado",
+    "sin_resumen", "version", "procedencia", "metadatos", "manifest_enlace_duro",
+    "artefacto_enlace_duro"])
+def test_anterior_invalido(tmp_path: Path, alteracion: str) -> None:
+    """Exige finalización, integridad, origen, compatibilidad y rutas seguras."""
+    raiz, docs = estructura(tmp_path)
+    (docs / "a.txt").write_bytes(b"a")
+    s1 = tmp_path / "s1"
+    assert correr(raiz, s1) == 0
+    m = s1 / "manifiesto.json"
+    anterior = s1 / "privado.json"
+    if alteracion == "sin_manifiesto":
+        m.unlink()
+    elif alteracion == "alterado":
+        anterior.write_bytes(anterior.read_bytes() + b" ")
+    elif alteracion == "sin_resumen":
+        (s1 / "resumen.md").unlink()
+    elif alteracion == "procedencia":
+        otra = tmp_path / "otra"
+        (otra / "EXP-001" / "documentos").mkdir(parents=True)
+        raiz = otra
+    elif alteracion in ("manifest_enlace_duro", "artefacto_enlace_duro"):
+        archivo = m if alteracion == "manifest_enlace_duro" else s1 / "resumen.md"
+        os.link(archivo, tmp_path / "enlace")
+    else:
+        datos = leer(s1, "manifiesto.json")
+        clave, valor = {
+            "incompleto": ("escritura_finalizada", False),
+            "version": ("formato_manifiesto", 1),
+            "metadatos": ("archivos", 999),
+        }[alteracion]
+        datos[clave] = valor
+        m.write_text(json.dumps(datos), encoding="utf-8")
+    salida = tmp_path / "s2"
+    assert correr(raiz, salida, "--anterior", str(anterior)) == 2
+    assert not salida.exists()
+
+
+def test_anterior_parcial_finalizado(tmp_path: Path, capsys: pytest.CaptureFixture) -> None:
+    """Una corrida parcial terminada permite comparación sin afirmar huella ausente."""
+    raiz, docs = estructura(tmp_path)
+    (docs / "a.txt").write_bytes(b"ab")
+    s1, s2 = tmp_path / "s1", tmp_path / "s2"
+    assert correr(raiz, s1, "--max-bytes", "1") == 1
+    assert correr(raiz, s2, "--anterior", str(s1 / "privado.json")) == 0
+    assert len(leer(s2, "cambios-privado.json")["indeterminado"]) == 1
+    m = leer(s2, "manifiesto.json")
+    publicable = (s2 / "resumen-publicable.json").read_text(encoding="utf-8")
+    consola = capsys.readouterr().out
+    for secreto in (m["procedencia_privada"], m["manifiesto_anterior_sha256"],
+                    *m["artefactos_sha256"].values()):
+        assert secreto not in publicable and secreto not in consola
