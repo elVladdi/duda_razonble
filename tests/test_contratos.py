@@ -7,7 +7,7 @@
 # DESARROLLO     : CHATGPT
 # FECHA CREACIÓN : 2026-12-07
 # ÚLTIMA REVISIÓN: 2026-12-07
-# VERSIÓN        : 0.1.1
+# VERSIÓN        : 0.2.0
 # TAREA          : DEV-002
 # REQUERIMIENTOS : RF-01,12–16,21–26,33,47 (contratos)
 # EXPERIMENTO    : No aplica
@@ -20,6 +20,7 @@
 # Fecha       Versión   Autor     Descripción
 # 2026-12-07  0.1.0     CHATGPT   Implementación inicial.
 # 2026-12-07  0.1.1     CHATGPT   Consistencia de tipos y referencias.
+# 2026-12-07  0.2.0     CHATGPT   Regresiones de restricciones locales del contrato.
 # =============================================================================
 """Pruebas unitarias de contratos sin expedientes reales."""
 
@@ -52,19 +53,34 @@ def regla(tipo: object) -> dict:
     return {"$ref": "#/$defs/" + tipo.__name__}
 
 
+def forma_base(esquema: dict) -> dict:
+    """Retira restricciones de dominio conservando la forma y tipos JSON."""
+    base = {k: v for k, v in esquema.items()
+            if k not in ("pattern", "minLength", "minItems", "uniqueItems")}
+    if base.get("type") == "integer":
+        base["minimum"] = 0
+    if "anyOf" in base:
+        base["anyOf"] = [forma_base(x) for x in base["anyOf"]]
+    if "items" in base:
+        base["items"] = forma_base(base["items"])
+    return base
+
+
 def test_esquema_publicado() -> None:
     """Comprueba igualdad del esquema publicado, tipos y claves requeridas."""
-    ruta = Path(__file__).resolve().parents[1] / "schemas/expediente-1.0.0.json"
+    ruta = Path(__file__).resolve().parents[1] / "schemas/expediente-2.0.0.json"
     assert json.loads(ruta.read_text(encoding="utf-8")) == contratos.ESQUEMA
     for nombre, esquema in contratos.ESQUEMA["$defs"].items():
         anotaciones = get_type_hints(getattr(contratos, nombre))
         assert set(anotaciones) == set(esquema["required"])
-        assert {k: regla(v) for k, v in anotaciones.items()} == esquema["properties"]
+        assert {k: regla(v) for k, v in anotaciones.items()} == {
+            k: forma_base(v) for k, v in esquema["properties"].items()
+        }
 
 
 def vacio() -> dict:
     """Construye una estructura mínima para una prueba de serialización."""
-    return dict(schema_version="1.0.0", expediente_id="EXP-001", dam=None,
+    return dict(schema_version="2.0.0", expediente_id="EXP-001", dam=None,
                 documentos=[], duplicados=[], campos=[], hallazgos=[], pagos=[])
 
 
@@ -103,3 +119,48 @@ def test_referencia_y_estado() -> None:
                             pagina=None, fragmento=None)]
     with pytest.raises(ValueError):
         contratos.validar_expediente(exp)
+
+
+@pytest.mark.parametrize("tipo,clave,valor,acepta", [
+    ("Localizador", "pagina", 0, False),
+    ("Localizador", "pagina", 1, True),
+    ("Localizador", "pagina", None, True),
+    ("Localizador", "documento_id", "x", False),
+    ("Localizador", "version_id", "a" * 64, True),
+    ("Localizador", "version_id", "A" * 64, False),
+    ("Documento", "sha256", "a" * 64 + "\n", False),
+    ("Documento", "motivo", "", False),
+    ("Expediente", "expediente_id", "EXP-005", False),
+    ("Expediente", "expediente_id", "EXP-004", True),
+    ("Pago", "importe", "1e3", False),
+    ("Pago", "importe", "-1.25", True),
+    ("Pago", "importe", None, True),
+])
+def test_restricciones_locales(tipo: str, clave: str, valor: object, acepta: bool) -> None:
+    """Ejercita la misma regla publicada y ejecutada para cada propiedad."""
+    regla = contratos.ESQUEMA["$defs"][tipo]["properties"][clave]
+    if acepta:
+        contratos.validar_estructura(valor, regla)
+    else:
+        with pytest.raises(ValueError):
+            contratos.validar_estructura(valor, regla)
+
+
+@pytest.mark.parametrize("estado,importe,fuentes,acepta", [
+    ("presente", "1.25", True, True),
+    ("presente", None, True, False),
+    ("presente", "1.25", False, False),
+    ("ausente", "1.25", True, False),
+    ("no_evaluado", None, False, True),
+])
+def test_condiciones_pago(estado: str, importe: str | None, fuentes: bool, acepta: bool) -> None:
+    """Comprueba condiciones locales independientemente de referencias relacionales."""
+    fuente = dict(documento_id="a" * 64, version_id="b" * 64, pagina=1, fragmento=None)
+    pago = dict(id="p", estado=estado, importe=importe, moneda=None,
+                fuentes=[fuente] if fuentes else [])
+    regla = contratos.ESQUEMA["$defs"]["Pago"]
+    if acepta:
+        contratos.validar_estructura(pago, regla)
+    else:
+        with pytest.raises(ValueError):
+            contratos.validar_estructura(pago, regla)

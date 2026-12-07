@@ -7,7 +7,7 @@
 # DESARROLLO     : CHATGPT
 # FECHA CREACIÓN : 2026-12-07
 # ÚLTIMA REVISIÓN: 2026-12-07
-# VERSIÓN        : 0.1.1
+# VERSIÓN        : 0.2.0
 # TAREA          : DEV-002
 # REQUERIMIENTOS : RF-01,12–16,21–26,33,47 (contratos)
 # EXPERIMENTO    : No aplica
@@ -20,6 +20,7 @@
 # Fecha       Versión   Autor     Descripción
 # 2026-12-07  0.1.0     CHATGPT   Implementación inicial.
 # 2026-12-07  0.1.1     CHATGPT   Separación de identidad lógica y archivo; integridad semántica.
+# 2026-12-07  0.2.0     CHATGPT   AUD002-01: restricciones locales compartidas y contrato 2.0.0.
 # =============================================================================
 """Contratos provisionales, serializables y sin reglas de valoración."""
 
@@ -28,7 +29,7 @@ import re
 from pathlib import PurePosixPath
 from typing import Literal, TypedDict, cast
 
-VERSION = "1.0.0"
+VERSION = "2.0.0"
 
 class Localizador(TypedDict):
     """Estructura serializable de localizador en la versión 1."""
@@ -102,7 +103,7 @@ class Duplicado(TypedDict):
 class Expediente(TypedDict):
     """Estructura serializable de expediente en la versión 1."""
 
-    schema_version: Literal["1.0.0"]
+    schema_version: Literal["2.0.0"]
     expediente_id: str
     dam: DAM | None
     documentos: list[Documento]
@@ -112,26 +113,28 @@ class Expediente(TypedDict):
     pagos: list[Pago]
 
 
-# Esquema publicado en schemas/expediente-1.0.0.json; prueba de igualdad obligatoria.
+# Esquema publicado en schemas/expediente-2.0.0.json; prueba de igualdad obligatoria.
 ESQUEMA = {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "$id": "urn:duda-razonable:expediente:1.0.0",
+    "$id": "urn:duda-razonable:expediente:2.0.0",
     "$ref": "#/$defs/Expediente",
     "$defs": {
         "Localizador": {
             "type": "object",
             "properties": {
                 "documento_id": {
-                    "type": "string"
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$(?![\\s\\S])"
                 },
                 "version_id": {
-                    "type": "string"
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$(?![\\s\\S])"
                 },
                 "pagina": {
                     "anyOf": [
                         {
                             "type": "integer",
-                            "minimum": 0
+                            "minimum": 1
                         },
                         {
                             "type": "null"
@@ -180,7 +183,8 @@ ESQUEMA = {
             "type": "object",
             "properties": {
                 "id": {
-                    "type": "string"
+                    "type": "string",
+                    "minLength": 1
                 },
                 "nombre": {
                     "type": "string"
@@ -197,7 +201,8 @@ ESQUEMA = {
                 "valor": {
                     "anyOf": [
                         {
-                            "type": "string"
+                            "type": "string",
+                            "minLength": 1
                         },
                         {
                             "type": "null"
@@ -240,13 +245,42 @@ ESQUEMA = {
                 "moneda",
                 "fuentes"
             ],
-            "additionalProperties": False
+            "additionalProperties": False,
+            "if": {
+                "properties": {
+                    "estado": {
+                        "enum": [
+                            "presente"
+                        ]
+                    }
+                }
+            },
+            "then": {
+                "properties": {
+                    "valor": {
+                        "type": "string",
+                        "minLength": 1
+                    },
+                    "fuentes": {
+                        "type": "array",
+                        "minItems": 1
+                    }
+                }
+            },
+            "else": {
+                "properties": {
+                    "valor": {
+                        "type": "null"
+                    }
+                }
+            }
         },
         "Hallazgo": {
             "type": "object",
             "properties": {
                 "id": {
-                    "type": "string"
+                    "type": "string",
+                    "minLength": 1
                 },
                 "estado": {
                     "enum": [
@@ -259,7 +293,8 @@ ESQUEMA = {
                 "descripcion": {
                     "anyOf": [
                         {
-                            "type": "string"
+                            "type": "string",
+                            "minLength": 1
                         },
                         {
                             "type": "null"
@@ -279,13 +314,42 @@ ESQUEMA = {
                 "descripcion",
                 "fuentes"
             ],
-            "additionalProperties": False
+            "additionalProperties": False,
+            "if": {
+                "properties": {
+                    "estado": {
+                        "enum": [
+                            "presente"
+                        ]
+                    }
+                }
+            },
+            "then": {
+                "properties": {
+                    "descripcion": {
+                        "type": "string",
+                        "minLength": 1
+                    },
+                    "fuentes": {
+                        "type": "array",
+                        "minItems": 1
+                    }
+                }
+            },
+            "else": {
+                "properties": {
+                    "descripcion": {
+                        "type": "null"
+                    }
+                }
+            }
         },
         "Pago": {
             "type": "object",
             "properties": {
                 "id": {
-                    "type": "string"
+                    "type": "string",
+                    "minLength": 1
                 },
                 "estado": {
                     "enum": [
@@ -298,7 +362,8 @@ ESQUEMA = {
                 "importe": {
                     "anyOf": [
                         {
-                            "type": "string"
+                            "type": "string",
+                            "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$(?![\\s\\S])"
                         },
                         {
                             "type": "null"
@@ -329,24 +394,56 @@ ESQUEMA = {
                 "moneda",
                 "fuentes"
             ],
-            "additionalProperties": False
+            "additionalProperties": False,
+            "if": {
+                "properties": {
+                    "estado": {
+                        "enum": [
+                            "presente"
+                        ]
+                    }
+                }
+            },
+            "then": {
+                "properties": {
+                    "importe": {
+                        "type": "string",
+                        "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$(?![\\s\\S])"
+                    },
+                    "fuentes": {
+                        "type": "array",
+                        "minItems": 1
+                    }
+                }
+            },
+            "else": {
+                "properties": {
+                    "importe": {
+                        "type": "null"
+                    }
+                }
+            }
         },
         "Documento": {
             "type": "object",
             "properties": {
                 "id": {
-                    "type": "string"
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$(?![\\s\\S])"
                 },
                 "ruta": {
-                    "type": "string"
+                    "type": "string",
+                    "pattern": "^(?!/)(?!.*(?:^|/)\\.{1,2}(?:/|$))(?!.*//)(?!.*[/]$)[^\\\\:\\u0000]+$(?![\\s\\S])"
                 },
                 "archivo_id": {
-                    "type": "string"
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$(?![\\s\\S])"
                 },
                 "version_id": {
                     "anyOf": [
                         {
-                            "type": "string"
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{64}$(?![\\s\\S])"
                         },
                         {
                             "type": "null"
@@ -356,7 +453,8 @@ ESQUEMA = {
                 "sha256": {
                     "anyOf": [
                         {
-                            "type": "string"
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{64}$(?![\\s\\S])"
                         },
                         {
                             "type": "null"
@@ -398,7 +496,8 @@ ESQUEMA = {
                     ]
                 },
                 "motivo": {
-                    "type": "string"
+                    "type": "string",
+                    "minLength": 1
                 },
                 "fecha_modificacion_ns": {
                     "anyOf": [
@@ -425,19 +524,60 @@ ESQUEMA = {
                 "motivo",
                 "fecha_modificacion_ns"
             ],
-            "additionalProperties": False
+            "additionalProperties": False,
+            "if": {
+                "properties": {
+                    "estado": {
+                        "enum": [
+                            "inventariado",
+                            "firma_invalida",
+                            "no_soportado"
+                        ]
+                    }
+                }
+            },
+            "then": {
+                "properties": {
+                    "sha256": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{64}$(?![\\s\\S])"
+                    },
+                    "version_id": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{64}$(?![\\s\\S])"
+                    },
+                    "tamano": {
+                        "type": "integer",
+                        "minimum": 0
+                    }
+                }
+            },
+            "else": {
+                "properties": {
+                    "sha256": {
+                        "type": "null"
+                    },
+                    "version_id": {
+                        "type": "null"
+                    }
+                }
+            }
         },
         "Duplicado": {
             "type": "object",
             "properties": {
                 "sha256": {
-                    "type": "string"
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$(?![\\s\\S])"
                 },
                 "documentos": {
                     "type": "array",
                     "items": {
-                        "type": "string"
-                    }
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{64}$(?![\\s\\S])"
+                    },
+                    "minItems": 2,
+                    "uniqueItems": True
                 }
             },
             "required": [
@@ -451,11 +591,12 @@ ESQUEMA = {
             "properties": {
                 "schema_version": {
                     "enum": [
-                        "1.0.0"
+                        "2.0.0"
                     ]
                 },
                 "expediente_id": {
-                    "type": "string"
+                    "type": "string",
+                    "pattern": "^EXP-00[1-4]$(?![\\s\\S])"
                 },
                 "dam": {
                     "anyOf": [
@@ -513,7 +654,6 @@ ESQUEMA = {
     }
 }
 
-
 def identificador(expediente: str, ruta: str) -> str:
     """Identifica una ocurrencia por expediente y ruta relativa, no por contenido."""
     return hashlib.sha256((expediente + "\0" + ruta).encode("utf-8")).hexdigest()
@@ -525,7 +665,11 @@ def identificador_archivo(expediente: str, ruta: str) -> str:
 
 
 def validar_estructura(valor: object, esquema: dict) -> None:
-    """Valida el subconjunto JSON Schema utilizado; rechaza tipos y claves inválidos."""
+    """Ejecuta las restricciones locales del subconjunto JSON Schema publicado.
+
+    Las condiciones de objeto solo usan propiedades; la identidad calculada y
+    referencias entre registros se comprueban aparte.
+    """
     if "$ref" in esquema:
         validar_estructura(valor, ESQUEMA["$defs"][esquema["$ref"].split("/")[-1]])
         return
@@ -537,29 +681,43 @@ def validar_estructura(valor: object, esquema: dict) -> None:
             except ValueError:
                 continue
         raise ValueError("tipo opcional inválido")
-    if "enum" in esquema:
-        if valor not in esquema["enum"]:
-            raise ValueError("estado o versión inválidos")
-        return
-    tipo = esquema["type"]
+    if "enum" in esquema and valor not in esquema["enum"]:
+        raise ValueError("estado o versión inválidos")
+    tipo = esquema.get("type")
     if tipo == "object":
         if not isinstance(valor, dict) or set(valor) != set(esquema["required"]):
             raise ValueError("estructura de objeto inválida")
+    if "properties" in esquema:
+        if not isinstance(valor, dict):
+            raise ValueError("objeto inválido")
         for clave, regla in esquema["properties"].items():
-            validar_estructura(valor[clave], regla)
-    elif tipo == "array":
-        if not isinstance(valor, list):
-            raise ValueError("se esperaba lista")
-        for elemento in valor:
-            validar_estructura(elemento, esquema["items"])
+            if clave in valor:
+                validar_estructura(valor[clave], regla)
+    if tipo == "array":
+        if not isinstance(valor, list) or len(valor) < esquema.get("minItems", 0):
+            raise ValueError("lista inválida")
+        if esquema.get("uniqueItems") and any(x in valor[:i] for i, x in enumerate(valor)):
+            raise ValueError("lista con elementos repetidos")
+        if "items" in esquema:
+            for elemento in valor:
+                validar_estructura(elemento, esquema["items"])
     elif tipo == "integer":
         if type(valor) is not int or valor < esquema["minimum"]:
             raise ValueError("entero inválido")
     elif tipo == "string":
-        if not isinstance(valor, str):
+        if not isinstance(valor, str) or len(valor) < esquema.get("minLength", 0):
             raise ValueError("texto inválido")
+        if "pattern" in esquema and not re.search(esquema["pattern"], valor):
+            raise ValueError("patrón inválido")
     elif tipo == "null" and valor is not None:
         raise ValueError("se esperaba nulo")
+    if "if" in esquema:
+        try:
+            validar_estructura(valor, esquema["if"])
+        except ValueError:
+            validar_estructura(valor, esquema["else"])
+        else:
+            validar_estructura(valor, esquema["then"])
 
 
 def validar_expediente(valor: object) -> Expediente:
