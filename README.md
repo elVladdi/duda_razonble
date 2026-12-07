@@ -21,12 +21,37 @@ Python como lenguaje de referencia. La primera tarea define el entorno y pruebas
 
 ### Instalación y verificación local
 
-Desde la raíz de un clon de esta revisión, con Git y `uv` 0.13.13 en el PATH, ejecuta los siguientes comandos en PowerShell o en una terminal POSIX. Durante la revisión de DEV-001 puedes obtener el clon con `git clone --branch dev/DEV-001-bootstrap https://github.com/elVladdi/duda_razonble.git` y entrar con `cd duda_razonble`.
+La plataforma probada por desarrollo es Windows x86-64 con Git, uv 0.13.13 y CPython 3.11.18. La primera sincronización necesita acceso a las distribuciones públicas de herramientas. La entrega **histórica original** auditada tiene SHA `c2a68b9f5adf9260c0855aca7c7db0dad0e35423`. Para reproducir **la corrección 01**, copia los 40 caracteres del SHA candidato publicado por desarrollo en la [PR #2](https://github.com/elVladdi/duda_razonble/pull/2). Para repetir exactamente la ejecución documentada, usa el SHA de implementación identificado en el reporte de corrección. Conserva el valor elegido con tus resultados.
 
-```sh
-uv sync --locked --python 3.11.18
-uv run --locked python -c "import duda_razonable; print(duda_razonable.__version__)"
-uv run --locked python scripts/check.py
+En PowerShell, parte de una carpeta sin un clon previo. Comprueba que el checkout corresponde al SHA elegido antes de instalar:
+
+```powershell
+$shaCandidato = Read-Host "SHA completo del entregable que se va a reproducir"
+if ($shaCandidato -cnotmatch '^[0-9a-f]{40}$') { throw "Se requiere un SHA completo" }
+git clone https://github.com/elVladdi/duda_razonble.git
+if ($LASTEXITCODE -ne 0) { throw "Falló la clonación" }
+Set-Location duda_razonble
+git checkout --detach $shaCandidato
+if ($LASTEXITCODE -ne 0) { throw "No se pudo fijar el commit" }
+$shaInstalado = git rev-parse HEAD
+if ($shaInstalado -cne $shaCandidato) { throw "El SHA del clon difiere del entregable" }
+$shaInstalado
+git status --short
 ```
 
-`uv sync` obtiene CPython 3.11.18 si hace falta, crea `.venv/` e instala el paquete editable y las dependencias de desarrollo fijadas en `uv.lock`. La primera instalación requiere acceso a las distribuciones de herramientas. La importación debe imprimir `0.1.0`. El último comando ejecuta Ruff y luego pytest, y devuelve el código de la primera comprobación que falle. No hace falta activar el entorno.
+Usa una caché nueva para repetir la instalación. En el clon limpio, uv crea `.venv/` e instala el paquete editable y las herramientas fijadas en `uv.lock`. Comprueba las versiones antes de continuar:
+
+```powershell
+git --version
+uv --version
+$env:UV_CACHE_DIR = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
+uv sync --locked --python 3.11.18
+if ($LASTEXITCODE -ne 0) { throw "Falló la instalación" }
+uv run --locked python --version
+uv run --locked python -c "import duda_razonable; print(duda_razonable.__version__)"
+uv run --locked python scripts/check.py
+if ($LASTEXITCODE -ne 0) { throw "Falló una comprobación de calidad" }
+git status --short
+```
+
+La importación debe imprimir `0.1.0` y `git status --short` debe quedar vacío. El comando integrado ejecuta Ruff, pytest y el verificador documental en ese orden. Devuelve el primer código distinto de cero y detiene la secuencia. Para consultar solo los diagnósticos de documentación, ejecuta `uv run --locked python scripts/check_documentation.py` desde la raíz. El verificador comprueba campos, fechas, historial y presencia de docstrings. La exactitud de sus contenidos se revisa manualmente.
