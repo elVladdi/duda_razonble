@@ -1,12 +1,13 @@
 # Backlog técnico inicial
 
-IDs estables; estado detallado en STATUS.md. Las dependencias son de entrega: prototipos aislados pueden adelantarse con fixtures, pero no aprobar integración sin sus dependencias. Solo DEV-001 está habilitada. Cada siguiente tarea necesita prompt y aceptación de coordinación.
+IDs estables; estado detallado en STATUS.md. Las dependencias son de entrega: prototipos aislados pueden adelantarse con fixtures, pero no aprobar integración sin sus dependencias. DEV-001 está en revisión; DEV-001A y tareas posteriores no están autorizadas para ejecución automática. Cada siguiente tarea necesita prompt y aceptación de coordinación.
 
 | ID | Paquete | Entregable | Referencia | Depende de |
 |---|---|---|---|---|
 | GOV-001 | Gobernanza | Estructura y reglas iniciales | T.1 / 1.1 | — |
 | DEV-001 | Fundamentos | Entorno Python, paquete mínimo, calidad y smoke tests | 1.2 / habilitante | GOV-001 |
-| DEV-002 | Contratos | Esquemas versionados: expediente, DAM mínima provisional, evidencia, campos, hallazgos, pagos | 1.2 / RF-01,12–16,21–26,33,47 | DEV-001 |
+| DEV-001A | Portabilidad | Diagnóstico, instalación laptop/laboratorio online y offline, transferencias verificadas, perfiles CPU/GPU y pruebas | 1.2 / habilitante | DEV-001 |
+| DEV-002 | Contratos | Esquemas versionados: expediente, DAM mínima provisional, evidencia, campos, hallazgos, pagos | 1.2 / RF-01,12–16,21–26,33,47 | DEV-001A |
 | DEV-003 | Fixtures y evaluación | Generadores sintéticos, etiquetas, evaluador y separación dev/test | 1.3 / RF-40 | DEV-002 |
 | DEV-004 | Ingesta | Inventario, hash, formatos, seguridad, versiones y aislamiento | RF-01–06,42,51 | DEV-002,003 |
 | DEV-005 | E1 | Lectura nativa y OCR/layout comparables, PDF mixto | RF-06,09–11 | DEV-003,004 |

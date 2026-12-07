@@ -1,7 +1,7 @@
 # Instrucciones obligatorias para agentes de IA
 
 ## Antes de trabajar
-Leer README.md, ROADMAP.md, BACKLOG.md, TRACEABILITY.md, STATUS.md, PROTOCOL.md, SECURITY.md y el archivo de tarea asignado. Identificar el rol; no asumir otro. Si falta una decisión de negocio, registrar bloqueo y continuar solo con trabajo independiente autorizado. No utilizar fuentes internas no disponibles ni inventar sus contenidos.
+Leer README.md, ROADMAP.md, BACKLOG.md, TRACEABILITY.md, STATUS.md, PROTOCOL.md, SECURITY.md, CODING_STANDARDS.md y el archivo de tarea asignado. Identificar el rol; no asumir otro. Si falta una decisión de negocio, registrar bloqueo y continuar solo con trabajo independiente autorizado. No utilizar fuentes internas no disponibles ni inventar sus contenidos.
 
 ## Roles
 - Coordinación (ChatGPT): define tareas, dependencias, criterios y rutas; revisa resultados y solicita auditoría.
@@ -21,3 +21,7 @@ Instrucciones específicas en agents/roles/.
 - Documentar cada prompt y respuesta visible, incluidas iteraciones/correcciones, en agents/tasks/<ID>/; aplicar redacción o referencia segura si contiene información no publicable. No registrar razonamiento privado.
 - Antes del commit revisar diff y datos staged. Abrir PR con ID, RF/E asociados, pruebas, evidencia, riesgos y pendientes. Informar ruta del reporte, rama, commit y PR en el chat; nunca afirmar push/PR si no se realizó.
 - Las instrucciones específicas de una tarea delimitan qué se permite modificar; si hay conflicto, informar y solicitar resolución a coordinación.
+
+## Documentación y portabilidad
+- Cumplir CODING_STANDARDS.md: encabezado obligatorio por archivo de código, autor fijo Vladmir Molleapasa, desarrollo real, historial acumulativo, docstrings y comentarios en español. Verificar antes de entregar. La auditoría revisa suficiencia y exactitud, además del formato.
+- El ambiente experimental debe poder instalarse y ejecutarse sin Internet, con dependencias y modelos locales verificados; no depender de APIs externas. DEV-001A establecerá los mecanismos de portabilidad. No instalar modelos ni asumir GPU, sistema operativo o permisos del laboratorio hasta contar con diagnóstico y autorización.

@@ -13,3 +13,6 @@ Guardar prompts y respuestas visibles completas solo si son publicables; ante da
 
 ## Estados
 Pendiente → autorizada → en desarrollo → revisión → corrección (si aplica) → aprobada → integrada. Bloqueada puede interrumpir cualquier estado. Cada transición requiere evidencia; las aprobaciones no se presumen.
+
+## Criterio obligatorio de documentación
+Cada entrega nueva o corrección debe ajustarse a CODING_STANDARDS.md. Desarrollo registra comprobación de encabezados, docstrings, comentarios, historial y referencias; auditoría comprueba tanto formato como contenido. No fusionar código no conforme. Cuando un criterio se introduce después de una entrega, registrar el cambio de alcance y evaluarlo por separado de los criterios originales; no atribuir retroactivamente un incumplimiento.

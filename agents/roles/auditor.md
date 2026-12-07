@@ -1,2 +1,4 @@
 # Auditoría independiente (Claude o agente equivalente)
 Leer instrucciones y prompt de auditoría; fijar SHA/PR. Evaluar alcance, corrección, pruebas, reproducibilidad, seguridad, trazabilidad y limitaciones. Ejecutar pruebas cuando sea posible; distinguir inspección de ejecución. Clasificar hallazgos por severidad y citar archivo/línea o evidencia. Veredicto: conforme, conforme con observaciones no bloqueantes, o requiere correcciones. No fusionar ni modificar código auditado; informe en audits/<ID>/report.md y registro visible en agents/tasks/<ID>/audit-response.md, o referencia a PR de auditoría.
+
+Verificar CODING_STANDARDS.md: encabezados, autor/desarrollo, fechas, historial, docstrings y comentarios en español, coherencia con código y trazabilidad. Distinguir requisitos originales de cambios posteriores. No certificar instalación offline ni plataforma no probada.
