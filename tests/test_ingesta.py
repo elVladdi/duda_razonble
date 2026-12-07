@@ -7,7 +7,7 @@
 # DESARROLLO     : CHATGPT
 # FECHA CREACIÓN : 2026-12-07
 # ÚLTIMA REVISIÓN: 2026-12-07
-# VERSIÓN        : 0.2.0
+# VERSIÓN        : 0.2.1
 # TAREA          : DEV-004
 # REQUERIMIENTOS : RF-01–06,42,51 (parcial)
 # EXPERIMENTO    : No aplica
@@ -21,6 +21,7 @@
 # 2026-12-07  0.1.0     CHATGPT   Implementación inicial.
 # 2026-12-07  0.1.1     CHATGPT   Pruebas de módulo ejecutable y copia restaurada.
 # 2026-12-07  0.2.0     CHATGPT   Regresiones de checkout transitivo y comparación histórica.
+# 2026-12-07  0.2.1     CHATGPT   Casos de manifiesto con campos ausentes e incompatibles.
 # =============================================================================
 """Pruebas de ingesta con archivos ficticios mínimos y sin datos reales."""
 
@@ -259,7 +260,7 @@ def test_fuera_canonico(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("alteracion", ["sin_manifiesto", "incompleto", "alterado",
     "sin_resumen", "version", "procedencia", "metadatos", "manifest_enlace_duro",
-    "artefacto_enlace_duro"])
+    "artefacto_enlace_duro", "campo_ausente", "fecha_invalida", "enlace_historico"])
 def test_anterior_invalido(tmp_path: Path, alteracion: str) -> None:
     """Exige finalización, integridad, origen, compatibilidad y rutas seguras."""
     raiz, docs = estructura(tmp_path)
@@ -283,12 +284,17 @@ def test_anterior_invalido(tmp_path: Path, alteracion: str) -> None:
         os.link(archivo, tmp_path / "enlace")
     else:
         datos = leer(s1, "manifiesto.json")
-        clave, valor = {
-            "incompleto": ("escritura_finalizada", False),
-            "version": ("formato_manifiesto", 1),
-            "metadatos": ("archivos", 999),
-        }[alteracion]
-        datos[clave] = valor
+        if alteracion == "campo_ausente":
+            del datos["limites"]
+        else:
+            clave, valor = {
+                "incompleto": ("escritura_finalizada", False),
+                "version": ("formato_manifiesto", 1),
+                "metadatos": ("archivos", 999),
+                "fecha_invalida": ("fecha_utc", "2026-12-07"),
+                "enlace_historico": ("manifiesto_anterior_sha256", "a" * 64),
+            }[alteracion]
+            datos[clave] = valor
         m.write_text(json.dumps(datos), encoding="utf-8")
     salida = tmp_path / "s2"
     assert correr(raiz, salida, "--anterior", str(anterior)) == 2

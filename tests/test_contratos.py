@@ -7,7 +7,7 @@
 # DESARROLLO     : CHATGPT
 # FECHA CREACIÓN : 2026-12-07
 # ÚLTIMA REVISIÓN: 2026-12-07
-# VERSIÓN        : 0.2.0
+# VERSIÓN        : 0.2.1
 # TAREA          : DEV-002
 # REQUERIMIENTOS : RF-01,12–16,21–26,33,47 (contratos)
 # EXPERIMENTO    : No aplica
@@ -21,6 +21,7 @@
 # 2026-12-07  0.1.0     CHATGPT   Implementación inicial.
 # 2026-12-07  0.1.1     CHATGPT   Consistencia de tipos y referencias.
 # 2026-12-07  0.2.0     CHATGPT   Regresiones de restricciones locales del contrato.
+# 2026-12-07  0.2.1     CHATGPT   Acreditación explícita de invariantes relacionales y estados de documento.
 # =============================================================================
 """Pruebas unitarias de contratos sin expedientes reales."""
 
@@ -115,7 +116,7 @@ def test_referencia_y_estado() -> None:
     with pytest.raises(ValueError):
         contratos.validar_expediente(exp)
     campo["estado"] = "presente"
-    campo["fuentes"] = [dict(documento_id="inexistente", version_id="x",
+    campo["fuentes"] = [dict(documento_id="a" * 64, version_id="b" * 64,
                             pagina=None, fragmento=None)]
     with pytest.raises(ValueError):
         contratos.validar_expediente(exp)
@@ -130,6 +131,10 @@ def test_referencia_y_estado() -> None:
     ("Localizador", "version_id", "A" * 64, False),
     ("Documento", "sha256", "a" * 64 + "\n", False),
     ("Documento", "motivo", "", False),
+    ("Documento", "ruta", "sub/../a.txt", False),
+    ("Documento", "ruta", "sub//a.txt", False),
+    ("Documento", "ruta", "sub/a.txt", True),
+    ("Documento", "ruta", "sub/./a.txt", False),
     ("Expediente", "expediente_id", "EXP-005", False),
     ("Expediente", "expediente_id", "EXP-004", True),
     ("Pago", "importe", "1e3", False),
@@ -164,3 +169,33 @@ def test_condiciones_pago(estado: str, importe: str | None, fuentes: bool, acept
     else:
         with pytest.raises(ValueError):
             contratos.validar_estructura(pago, regla)
+
+
+def test_documento_y_pago_integridad() -> None:
+    """Acepta evidencia presente referenciada y rechaza versión o estado incoherente."""
+    exp = vacio()
+    h = "a" * 64
+    doc = dict(id=contratos.identificador("EXP-001", "a.txt"),
+               archivo_id=contratos.identificador_archivo("EXP-001", "a.txt"),
+               ruta="a.txt", version_id=h, sha256=h, tamano=1, extension=".txt",
+               tipo="txt", estado="inventariado", motivo="prueba", fecha_modificacion_ns=None)
+    fuente = dict(documento_id=doc["id"], version_id=h, pagina=1, fragmento=None)
+    pago = dict(id="p", estado="presente", importe="1.25", moneda=None, fuentes=[fuente])
+    exp["documentos"] = [doc]
+    exp["pagos"] = [pago]
+    assert contratos.validar_expediente(exp) == exp
+    fuente["pagina"] = 0
+    with pytest.raises(ValueError):
+        contratos.validar_expediente(exp)
+    fuente["pagina"] = 1
+    fuente["version_id"] = "b" * 64
+    with pytest.raises(ValueError):
+        contratos.validar_expediente(exp)
+    fuente["version_id"] = h
+    doc["estado"] = "limite"
+    with pytest.raises(ValueError):
+        contratos.validar_estructura(doc, contratos.ESQUEMA["$defs"]["Documento"])
+    doc["estado"] = "inventariado"
+    doc["sha256"] = None
+    with pytest.raises(ValueError):
+        contratos.validar_estructura(doc, contratos.ESQUEMA["$defs"]["Documento"])

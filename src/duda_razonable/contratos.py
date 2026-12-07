@@ -7,7 +7,7 @@
 # DESARROLLO     : CHATGPT
 # FECHA CREACIÓN : 2026-12-07
 # ÚLTIMA REVISIÓN: 2026-12-07
-# VERSIÓN        : 0.2.0
+# VERSIÓN        : 0.2.1
 # TAREA          : DEV-002
 # REQUERIMIENTOS : RF-01,12–16,21–26,33,47 (contratos)
 # EXPERIMENTO    : No aplica
@@ -21,6 +21,7 @@
 # 2026-12-07  0.1.0     CHATGPT   Implementación inicial.
 # 2026-12-07  0.1.1     CHATGPT   Separación de identidad lógica y archivo; integridad semántica.
 # 2026-12-07  0.2.0     CHATGPT   AUD002-01: restricciones locales compartidas y contrato 2.0.0.
+# 2026-12-07  0.2.1     CHATGPT   Precisión de rutas y unicidad de grupos de huellas.
 # =============================================================================
 """Contratos provisionales, serializables y sin reglas de valoración."""
 
@@ -433,7 +434,7 @@ ESQUEMA = {
                 },
                 "ruta": {
                     "type": "string",
-                    "pattern": "^(?!/)(?!.*(?:^|/)\\.{1,2}(?:/|$))(?!.*//)(?!.*[/]$)[^\\\\:\\u0000]+$(?![\\s\\S])"
+                    "pattern": "^(?:(?!\\.{1,2}(?:/|$(?![\\s\\S])))[^/\\\\:\\u0000]+/)*(?!\\.{1,2}$(?![\\s\\S]))[^/\\\\:\\u0000]+$(?![\\s\\S])"
                 },
                 "archivo_id": {
                     "type": "string",
@@ -696,11 +697,12 @@ def validar_estructura(valor: object, esquema: dict) -> None:
     if tipo == "array":
         if not isinstance(valor, list) or len(valor) < esquema.get("minItems", 0):
             raise ValueError("lista inválida")
-        if esquema.get("uniqueItems") and any(x in valor[:i] for i, x in enumerate(valor)):
-            raise ValueError("lista con elementos repetidos")
         if "items" in esquema:
             for elemento in valor:
                 validar_estructura(elemento, esquema["items"])
+        # En este contrato uniqueItems se usa solo en listas de huellas string.
+        if esquema.get("uniqueItems") and len(valor) != len(set(valor)):
+            raise ValueError("lista con elementos repetidos")
     elif tipo == "integer":
         if type(valor) is not int or valor < esquema["minimum"]:
             raise ValueError("entero inválido")

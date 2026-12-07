@@ -7,7 +7,7 @@
 # DESARROLLO     : CHATGPT
 # FECHA CREACIÓN : 2026-12-07
 # ÚLTIMA REVISIÓN: 2026-12-07
-# VERSIÓN        : 0.2.0
+# VERSIÓN        : 0.2.1
 # TAREA          : DEV-004
 # REQUERIMIENTOS : RF-01–06,42,51 (parcial)
 # EXPERIMENTO    : No aplica
@@ -22,6 +22,7 @@
 # 2026-12-07  0.1.1     CHATGPT   Normalización y límites de rutas; manifiesto final.
 # 2026-12-07  0.1.2     CHATGPT   Protección de copias sin Git e identidad separada.
 # 2026-12-07  0.2.0     CHATGPT   AUD004-01/02: aislamiento transitivo, manifiesto y procedencia verificables.
+# 2026-12-07  0.2.1     CHATGPT   Validación completa de estructura de manifiesto y preflight de metadatos VCS.
 # =============================================================================
 """Ingesta local de solo lectura; CLI offline y códigos 0, 1 o 2.
 
@@ -297,6 +298,8 @@ class AccesoLocal:
                     if entradas > self.max_entradas:
                         raise Seguridad("límite de entradas")
                     hijos.append(Path(entrada.path))
+            if any(ruta.name.casefold() in METADATOS_VCS for ruta in hijos):
+                raise Seguridad("metadatos de control de versiones")
             for ruta in sorted(hijos, key=lambda p: p.name):
                 try:
                     info = ruta.lstat()
@@ -394,12 +397,36 @@ def cargar_anterior(ruta: Path | None, origen: str, expediente: str) -> tuple[Ex
     carpeta = ruta.parent
     bytes_manifiesto = leer_artefacto(carpeta / "manifiesto.json", carpeta)
     m = json.loads(bytes_manifiesto)
-    if (not isinstance(m, dict) or m.get("formato_manifiesto") != FORMATO_MANIFIESTO
+    claves_resumen = {"schema_version", "motor", "paquete", "estado", "archivos",
+                      "estados", "grupos_duplicados", "comparacion", "cambios"}
+    claves_privadas = {"fecha_utc", "limites", "escritura_finalizada", "formato_manifiesto",
+                       "expediente_id", "procedencia_privada", "manifiesto_anterior_sha256",
+                       "artefactos_sha256"}
+    if (not isinstance(m, dict) or set(m) != claves_resumen | claves_privadas
+            or m.get("formato_manifiesto") != FORMATO_MANIFIESTO
             or m.get("schema_version") != VERSION or m.get("motor") != MOTOR
             or m.get("paquete") != __version__ or m.get("escritura_finalizada") is not True
             or m.get("expediente_id") != expediente or m.get("procedencia_privada") != origen
             or m.get("estado") not in ("completo", "parcial")):
         raise Seguridad("manifiesto incompatible o procedencia distinta")
+    limites = m["limites"]
+    if (not isinstance(m["fecha_utc"], str)
+            or not isinstance(limites, dict)
+            or set(limites) != {"max_entradas", "max_bytes", "max_total", "max_profundidad"}
+            or any(type(v) is not int or v <= 0 for v in limites.values())
+            or type(m["comparacion"]) is not bool
+            or type(m["archivos"]) is not int
+            or type(m["grupos_duplicados"]) is not int):
+        raise Seguridad("metadatos de corrida incompletos")
+    fecha = datetime.fromisoformat(m["fecha_utc"])
+    if fecha.utcoffset() != timezone.utc.utcoffset(fecha):
+        raise Seguridad("fecha sin UTC")
+    enlace = m["manifiesto_anterior_sha256"]
+    if m["comparacion"]:
+        if not isinstance(enlace, str) or not re.fullmatch(r"[0-9a-f]{64}", enlace):
+            raise Seguridad("comparación sin vínculo histórico")
+    elif enlace is not None:
+        raise Seguridad("vínculo histórico sin comparación")
     huellas = m.get("artefactos_sha256")
     if not isinstance(huellas, dict) or set(huellas) != set(ARTEFACTOS):
         raise Seguridad("artefactos incompletos")
@@ -416,7 +443,8 @@ def cargar_anterior(ruta: Path | None, origen: str, expediente: str) -> tuple[Ex
     cambios = datos["cambios-privado.json"]
     if (not isinstance(resumen, dict) or not isinstance(cambios, dict)
             or set(cambios) != {"nuevo", "retirado", "modificado", "igual", "indeterminado"}
-            or any(not isinstance(v, list) or any(not isinstance(x, str) for x in v)
+            or any(not isinstance(v, list)
+                   or any(not isinstance(x, str) or not re.fullmatch(r"[0-9a-f]{64}", x) for x in v)
                    for v in cambios.values())
             or exp["expediente_id"] != expediente
             or m.get("archivos") != len(exp["documentos"])
@@ -424,10 +452,16 @@ def cargar_anterior(ruta: Path | None, origen: str, expediente: str) -> tuple[Ex
             or m.get("grupos_duplicados") != len(exp["duplicados"])
             or m.get("estado") != ("parcial" if any(k != "inventariado" for k in estados) else "completo")
             or m.get("cambios") != {k: len(v) for k, v in cambios.items()}
-            or set(resumen) != {"schema_version", "motor", "paquete", "estado", "archivos",
-                                "estados", "grupos_duplicados", "comparacion", "cambios"}
+            or set(resumen) != claves_resumen
             or any(m.get(k) != v for k, v in resumen.items())):
         raise Seguridad("metadatos de corrida inconsistentes")
+    ids = {d["id"] for d in exp["documentos"]}
+    todos = [x for v in cambios.values() for x in v]
+    activos = {x for k, v in cambios.items() if k != "retirado" for x in v}
+    if (len(todos) != len(set(todos))
+            or (not m["comparacion"] and todos)
+            or (m["comparacion"] and (activos != ids or ids.intersection(cambios["retirado"])))):
+        raise Seguridad("relaciones de comparación inconsistentes")
     return exp, hashlib.sha256(bytes_manifiesto).hexdigest()
 
 
