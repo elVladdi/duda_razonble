@@ -9,9 +9,9 @@
 #
 # FECHA CREACIÓN : 2026-12-07
 # ÚLTIMA REVISIÓN: 2026-12-07
-# VERSIÓN        : 0.1.0
+# VERSIÓN        : 0.2.0
 #
-# TAREA          : DEV-001
+# TAREA          : DEV-001A
 # REQUERIMIENTOS : No aplica
 # EXPERIMENTO    : No aplica
 #
@@ -24,6 +24,7 @@
 # -----------------------------------------------------------------------------
 # Fecha       Versión   Autor     Descripción
 # 2026-12-07  0.1.0     CODEX     Creación de la verificación para AUD-03 y futuras PR.
+# 2026-12-07  0.2.0     CODEX     Identidad por head y versiones según lock y metadatos.
 # =============================================================================
 name: Verificación integral
 on:
@@ -39,7 +40,6 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 15
     env:
-      PR_NUMERO: ${{ github.event.pull_request.number }}
       SHA_ESPERADO: ${{ github.event.pull_request.head.sha }}
       PYTHONUTF8: '1'
       PY_COLORS: '0'
@@ -64,14 +64,6 @@ jobs:
           git --version
           if ($head -cne $env:SHA_ESPERADO) { throw 'El checkout difiere del head del evento' }
           if (git status --porcelain=v1) { throw 'El clon inicial contiene cambios' }
-          if ($env:PR_NUMERO -eq '2') {
-            # Las PR posteriores podrán cambiar código. Esta entrega debe reproducir el candidato auditado.
-            $auditado = '923e14388789c43466935d019d4d5dca01a8aedf'
-            "Candidato auditado: $auditado"
-            git merge-base --is-ancestor $auditado HEAD
-            git diff --name-status $auditado HEAD
-            git diff --exit-code $auditado HEAD -- . ':(exclude).github/workflows/ci.yml' ':(exclude)STATUS.md' ':(exclude)agents/tasks/DEV-001/*.md' ':(exclude)audits/DEV-001/*.md'
-          }
           foreach ($archivo in 'pyproject.toml', 'uv.lock') {
             $hash = (Get-FileHash $archivo -Algorithm SHA256).Hash
             "Antes: $archivo $hash"
@@ -104,8 +96,8 @@ jobs:
           uv python install 3.11.18 --no-bin --no-registry
           uv sync --locked --python 3.11.18
           uv run --locked python -c "import platform; p = (platform.system(), platform.machine(), platform.python_implementation(), platform.python_version()); print(*p); assert p == ('Windows', 'AMD64', 'CPython', '3.11.18')"
-          uv run --locked python -c "from importlib.metadata import version; v = (version('ruff'), version('pytest')); print('Ruff', v[0], '/ pytest', v[1]); assert v == ('0.17.6', '9.2.0')"
-          uv run --locked python -c "import duda_razonable as p; print('duda_razonable', p.__version__); assert p.__version__ == '0.1.0'"
+          uv pip check --python .venv/Scripts/python.exe
+          uv run --locked python -c "import tomllib; from pathlib import Path; from importlib.metadata import version; from duda_razonable import __version__; lock = tomllib.loads(Path('uv.lock').read_text('utf-8')); project = tomllib.loads(Path('pyproject.toml').read_text('utf-8'))['project']; fixed = {p['name']: p['version'] for p in lock['package']}; print('Ruff', version('ruff'), 'pytest', version('pytest'), project['name'], __version__); assert all(version(n) == fixed[n] for n in ('ruff', 'pytest', project['name'])); assert __version__ == project['version'] == version(project['name'])"
 
       - name: Ruff
         run: uv run --locked python -m ruff check .
@@ -114,12 +106,8 @@ jobs:
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          uv run --locked python -m pytest -q | Tee-Object -Variable pruebas
-          uv run --locked python scripts/check_documentation.py | Tee-Object -Variable documentacion
-          if ($env:PR_NUMERO -eq '2') {
-            if (-not ($pruebas -match '^47 passed\b')) { throw 'Se esperaban las 47 pruebas auditadas' }
-            if (($documentacion -join ' ') -cne 'Documentación verificada en 6 archivos.') { throw 'Inventario documental inesperado' }
-          }
+          uv run --locked python -m pytest -q
+          uv run --locked python scripts/check_documentation.py
 
       - name: Control integrado
         run: uv run --locked python scripts/check.py

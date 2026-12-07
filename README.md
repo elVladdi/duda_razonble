@@ -21,6 +21,10 @@ Python como lenguaje de referencia. La primera tarea define el entorno y pruebas
 
 ### Instalación y verificación local
 
+Para instalar el candidato de DEV-001A en la laptop y reproducirlo sin conexión, siga la [guía de instalación, diagnóstico y bundle verificado](docs/portabilidad.md). Incluye los comandos PowerShell desde un clon limpio y la comprobación del entorno restaurado.
+
+#### Reproducción histórica de DEV-001
+
 La plataforma probada por desarrollo es Windows x86-64 con Git, uv 0.13.13 y CPython 3.11.18. La primera sincronización necesita acceso a las distribuciones públicas de herramientas. La entrega **histórica original** auditada tiene SHA `c2a68b9f5adf9260c0855aca7c7db0dad0e35423`. Para reproducir **el candidato de DEV-001**, copia los 40 caracteres del SHA correspondiente publicado por desarrollo en la [PR #2](https://github.com/elVladdi/duda_razonble/pull/2). Para repetir exactamente la ejecución documentada, usa el SHA de implementación identificado en el reporte de corrección. Conserva el valor elegido con tus resultados.
 
 En PowerShell, parte de una carpeta sin un clon previo. Comprueba que el checkout corresponde al SHA elegido antes de instalar:
