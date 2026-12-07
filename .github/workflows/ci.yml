@@ -1,0 +1,139 @@
+# =============================================================================
+# PROYECTO       : Evaluación Documental en Duda Razonable
+# ARCHIVO        : ci.yml
+# COMPONENTE     : Verificación integral en GitHub Actions
+# OBJETIVO       : Reproducir la instalación y los controles del SHA de la PR.
+#
+# AUTOR          : Vladmir Molleapasa
+# DESARROLLO     : CODEX
+#
+# FECHA CREACIÓN : 2026-12-07
+# ÚLTIMA REVISIÓN: 2026-12-07
+# VERSIÓN        : 0.1.0
+#
+# TAREA          : DEV-001
+# REQUERIMIENTOS : No aplica
+# EXPERIMENTO    : No aplica
+#
+# ENTRADAS       : SHA exacto de una PR interna hacia main, pyproject.toml y uv.lock.
+# SALIDAS        : Estado del job y logs de identidad, versiones, pruebas e integridad.
+# DEPENDENCIAS   : Windows x64 de GitHub, Git, PowerShell, uv y CPython fijados.
+# RESTRICCIONES  : Lectura del repositorio, sin secretos de usuario ni caché restaurada.
+#
+# HISTORIAL DE MODIFICACIONES
+# -----------------------------------------------------------------------------
+# Fecha       Versión   Autor     Descripción
+# 2026-12-07  0.1.0     CODEX     Creación de la verificación para AUD-03 y futuras PR.
+# =============================================================================
+name: Verificación integral
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verificar:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: windows-2025
+    timeout-minutes: 15
+    env:
+      PR_NUMERO: ${{ github.event.pull_request.number }}
+      SHA_ESPERADO: ${{ github.event.pull_request.head.sha }}
+      PYTHONUTF8: '1'
+      PY_COLORS: '0'
+      UV_MANAGED_PYTHON: '1'
+    steps:
+      - name: Obtener el commit exacto de la PR
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Verificar identidad y registrar hashes iniciales
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $head = git rev-parse HEAD
+          "Código ejecutado: $head | Workflow: $env:GITHUB_WORKFLOW_SHA"
+          if ($env:GITHUB_WORKFLOW_SHA -cnotmatch '^[0-9a-f]{40}$') { throw 'Falta el SHA del workflow' }
+          "Blob ci.yml en el head: $(git rev-parse HEAD:.github/workflows/ci.yml)"
+          "Runner: $env:RUNNER_OS $env:RUNNER_ARCH | Imagen: $env:ImageOS $env:ImageVersion"
+          git --version
+          if ($head -cne $env:SHA_ESPERADO) { throw 'El checkout difiere del head del evento' }
+          if (git status --porcelain=v1) { throw 'El clon inicial contiene cambios' }
+          if ($env:PR_NUMERO -eq '2') {
+            # Las PR posteriores podrán cambiar código. Esta entrega debe reproducir el candidato auditado.
+            $auditado = '923e14388789c43466935d019d4d5dca01a8aedf'
+            "Candidato auditado: $auditado"
+            git merge-base --is-ancestor $auditado HEAD
+            git diff --name-status $auditado HEAD
+            git diff --exit-code $auditado HEAD -- . ':(exclude).github/workflows/ci.yml' ':(exclude)STATUS.md' ':(exclude)agents/tasks/DEV-001/*.md' ':(exclude)audits/DEV-001/*.md'
+          }
+          foreach ($archivo in 'pyproject.toml', 'uv.lock') {
+            $hash = (Get-FileHash $archivo -Algorithm SHA256).Hash
+            "Antes: $archivo $hash"
+            $clave = $archivo.Replace('.', '_')
+            "ANTES_${clave}=$hash" >> $env:GITHUB_ENV
+          }
+          foreach ($ruta in '.venv', "$env:RUNNER_TEMP/ci-cache", "$env:RUNNER_TEMP/ci-python") {
+            if (Test-Path -LiteralPath $ruta) { throw "Ya existe el entorno o la caché: $ruta" }
+          }
+          'Entorno virtual, caché e instalación gestionada ausentes al inicio.'
+
+      - name: Instalar uv de Astral
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+        env:
+          UV_PYTHON_INSTALL_DIR: ${{ runner.temp }}/ci-python
+        with:
+          version: '0.13.13'
+          checksum: b656d0fee47bfac6d2656743c74131b248aaadcfa7359fa0b0c05b07d8ed576a
+          enable-cache: false
+          cache-local-path: ${{ runner.temp }}/ci-cache
+          python-version: '3.11.18'
+
+      - name: Crear el entorno desde el lock y verificar versiones
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $uv = uv --version
+          $uv
+          if ($uv.Split(' ')[1] -cne '0.13.13') { throw 'Versión de uv inesperada' }
+          uv python install 3.11.18 --no-bin --no-registry
+          uv sync --locked --python 3.11.18
+          uv run --locked python -c "import platform; p = (platform.system(), platform.machine(), platform.python_implementation(), platform.python_version()); print(*p); assert p == ('Windows', 'AMD64', 'CPython', '3.11.18')"
+          uv run --locked python -c "from importlib.metadata import version; v = (version('ruff'), version('pytest')); print('Ruff', v[0], '/ pytest', v[1]); assert v == ('0.17.6', '9.2.0')"
+          uv run --locked python -c "import duda_razonable as p; print('duda_razonable', p.__version__); assert p.__version__ == '0.1.0'"
+
+      - name: Ruff
+        run: uv run --locked python -m ruff check .
+
+      - name: pytest y documentación
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          uv run --locked python -m pytest -q | Tee-Object -Variable pruebas
+          uv run --locked python scripts/check_documentation.py | Tee-Object -Variable documentacion
+          if ($env:PR_NUMERO -eq '2') {
+            if (-not ($pruebas -match '^47 passed\b')) { throw 'Se esperaban las 47 pruebas auditadas' }
+            if (($documentacion -join ' ') -cne 'Documentación verificada en 6 archivos.') { throw 'Inventario documental inesperado' }
+          }
+
+      - name: Control integrado
+        run: uv run --locked python scripts/check.py
+
+      - name: Comprobar hashes finales y estado de Git
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          foreach ($archivo in 'pyproject.toml', 'uv.lock') {
+            $hash = (Get-FileHash $archivo -Algorithm SHA256).Hash
+            "Después: $archivo $hash"
+            $clave = $archivo.Replace('.', '_')
+            if ($hash -cne [Environment]::GetEnvironmentVariable("ANTES_$clave")) { throw "Cambió $archivo" }
+          }
+          git diff --check
+          if (git status --porcelain=v1) { throw 'La verificación dejó cambios en el clon' }
+          'Git limpio. Los dos hashes coinciden con sus valores iniciales.'
