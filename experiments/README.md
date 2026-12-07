@@ -1,0 +1,2 @@
+# Experimentos
+E01 lectura/layout; E02 clasificación/segmentación; E03 extracción; E04 validación; E05 pagos; E06 recuperación; E07 hallazgos; E08 consolidación; E09 integración. Crear subcarpetas al autorizar cada tarea. Registrar hipótesis, baseline, alternativas, datos, versiones, semillas, comandos, métricas y limitaciones. Test reservado no se usa para selección/ajuste. No publicar datos ni resultados sensibles.

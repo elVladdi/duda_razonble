@@ -1,0 +1,57 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+build/
+dist/
+*.egg-info/
+# Entornos y secretos
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+secrets/
+# Datos y artefactos locales
+/data/*
+!/data/README.md
+!/data/synthetic/
+!/data/synthetic/**
+/data/synthetic/**/*.pdf
+/data/synthetic/**/*.doc*
+/data/synthetic/**/*.xls*
+/data/synthetic/**/*.png
+/data/synthetic/**/*.jpg
+/data/synthetic/**/*.zip
+/data/synthetic/**/*.parquet
+/data/synthetic/**/*.sqlite*
+/local/
+private/
+restricted/
+artifacts/
+*.log
+*.sqlite*
+*.db
+*.bin
+*.safetensors
+*.pt
+*.onnx
+*.gguf
+*.zip
+*.doc
+*.docx
+*.xls
+*.xlsx
+*.pdf
+# IDE
+.vscode/
+.idea/
+.DS_Store

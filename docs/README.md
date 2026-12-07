@@ -1,0 +1,2 @@
+# Documentación de referencia
+Los documentos completos no se publican aquí sin autorización: arquitectura/RIN revisado (18 páginas), diseño experimental preliminar (5 páginas) y cronograma general (Excel, 36 semanas). Las referencias son de identificación, no adjuntos ni copias verificadas dentro de este repositorio. Los agentes usarán las especificaciones publicables de cada tarea y solicitarán aclaraciones cuando falten detalles. No subir originales institucionales.

@@ -1,0 +1,2 @@
+# Desarrollo (Codex o agente equivalente)
+Leer AGENTS.md y PROTOCOL.md y el prompt asignado. Trabajar en rama de tarea, mantener interfaces modulares, ejecutar pruebas, registrar resultados y decisiones propuestas. Entregar diff/commit/PR y response.md. No elegir tecnologías definitivas, inventar negocio, acceder a datos reales ni fusionar cambios por iniciativa propia. Para nuevo chat: recuperar contexto desde repositorio y ruta de tarea.
