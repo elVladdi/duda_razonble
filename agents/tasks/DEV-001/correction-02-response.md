@@ -24,6 +24,10 @@ La implementación `4310a88ca4b8321429c5f3557bab396482684129` admite continuacio
 >
 > Actualiza la PR #2 existente. No fusiones la PR ni inicies DEV-001A.
 
+Tras preparar el reporte, se recibió esta indicación para completar la publicación:
+
+> continúa donde te quedasste
+
 Se verificó que el head remoto `a1947675fd52d9b656ec397c4d7d6c108026571f` contenía el encargo y descendía de `81bead3c0a03876aa77b9f7db0eb69b13a3f2019`. La copia local se actualizó por avance rápido. El informe y la respuesta de revalidación coincidían con los del commit auditor `a183f1235cc1f866f0430fdebcfe696b9aa132fb`, relativo al candidato anterior `2f583ecf326f7129ef588e1cdedbf1d4d2c5d464`. [Encargo](correction-02-prompt.md) · [Informe independiente](../../../audits/DEV-001/revalidation-02.md) · [Resolución de coordinación](coordinator-review-04.md)
 
 ## Hallazgos atendidos
@@ -144,10 +148,10 @@ tests/test_calidad.py
 
 ## Identificación del candidato final
 
-La implementación probada es `4310a88ca4b8321429c5f3557bab396482684129`. El candidato final añade este reporte en un commit posterior. Su SHA completo se publica en la descripción de la PR y en la respuesta de entrega. En un clon de esa entrega, el primer comando identifica el commit que incorporó este registro, aunque la rama avance después. El segundo debe enumerar únicamente este archivo y el tercero debe terminar con código 0.
+La implementación probada es `4310a88ca4b8321429c5f3557bab396482684129`. El commit `1d7d1fd602635f81d742b5c9e20f7331141ddbc6` añadió este reporte. La última edición registra la indicación de continuar la publicación. El SHA completo del candidato final se publica en la descripción de la PR y en la respuesta de entrega. En un clon de esa entrega, se puede identificar el último commit del reporte y verificar que su única diferencia respecto de la implementación probada es este archivo. La comparación que lo excluye debe terminar con código 0.
 
 ```powershell
-$candidato = git log -1 --diff-filter=A --format=%H HEAD -- agents/tasks/DEV-001/correction-02-response.md
+$candidato = git log -1 --format=%H HEAD -- agents/tasks/DEV-001/correction-02-response.md
 $candidato
 git diff --name-only 4310a88ca4b8321429c5f3557bab396482684129 $candidato
 git diff --exit-code 4310a88ca4b8321429c5f3557bab396482684129 $candidato -- . ':(exclude)agents/tasks/DEV-001/correction-02-response.md'
