@@ -55,3 +55,12 @@ artifacts/
 .vscode/
 .idea/
 .DS_Store
+
+# DEV-004 — artefactos de ejecución privada, no esquemas versionados
+privado.json
+*-privado.json
+manifiesto.json
+resumen-publicable.json
+resumen.md
+/ingesta-local/
+/outputs/
