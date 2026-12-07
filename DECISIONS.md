@@ -18,6 +18,8 @@
 
 | ADR-013 | Entrega conjunta DEV-002/003/004, con contratos, preparación y motor local trazables por separado; primera ejecución humana sobre EXP-001; privacidad previa a ingesta | Aprobado por dirección 2026-12-07; sin autorizar DEV-005 ni acceso a datos por agentes |
 
+| ADR-014 | Sustitución temporal de CODEX por CHATGPT exclusivamente para DEV-002/003/004, con chat de desarrollo separado de coordinación y auditoría; atribución real y pruebas verificables | Aprobado por dirección 2026-12-07; sin cambio de alcance, calidad ni autorización para otras tareas |
+
 Aprobación de GOV-001 y DEV-001 por dirección: agents/tasks/DEV-001/approval.md. No constituye aprobación institucional de datos, modelos ni infraestructura. Deuda CI específica de PR #2 registrada para DEV-001A.
 
 Cada nueva decisión documenta contexto, opciones, razones, consecuencias, fecha, estado y aprobador. No inventar aprobaciones. No se seleccionó licencia, servicio LLM, infraestructura, modelo definitivo ni tamaño muestral.

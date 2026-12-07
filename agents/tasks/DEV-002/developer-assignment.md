@@ -1,0 +1,6 @@
+# DEV-002/003/004 — Asignación temporal de desarrollo
+Fecha: 2026-12-07. Dirección humana.
+
+> Autorizo utilizar ChatGPT como agente desarrollador de DEV-002, DEV-003 y DEV-004 en sustitución temporal de Codex.
+
+Contexto: indisponibilidad temporal de Codex. Coordinación conserva su rol; otro chat de ChatGPT se asigna exclusivamente al desarrollo y el chat auditor conserva su rol de revisión separada. La separación es operativa, no independencia de proveedor/modelo. No se cambian entregables, criterios, restricciones, alcance ni aprobación humana. Registrar CHATGPT como responsable real de archivos nuevos/modificados, actualizar registro de tareas autorizadas sin alterar históricos. No iniciar DEV-005. La rama de tarea se crea desde main integrado 61f45eb825716129782bf944f9e9d70da5e5abf8 y contiene el encargo adaptado antes de que el agente empiece. No modificar main directamente. Sin acceso a documentos reales por agentes. Usar CI y pruebas reproducibles; las limitaciones de herramientas se registran, no se simulan resultados. La autorización es temporal y acotada a estos tres IDs.
