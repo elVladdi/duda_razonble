@@ -9,7 +9,7 @@
 #
 # FECHA CREACIÓN : 2026-12-07
 # ÚLTIMA REVISIÓN: 2026-12-07
-# VERSIÓN        : 0.1.0
+# VERSIÓN        : 0.2.0
 #
 # TAREA          : DEV-001
 # REQUERIMIENTOS : No aplica
@@ -24,6 +24,7 @@
 # -----------------------------------------------------------------------------
 # Fecha       Versión   Autor     Descripción
 # 2026-12-07  0.1.0     CODEX     Creación de las pruebas de documentación, orden y cortocircuito.
+# 2026-12-07  0.2.0     CODEX     Casos de campos multilínea y asignaciones sintéticas por tarea.
 # =============================================================================
 """Pruebas del verificador con fuentes temporales y del comando de calidad con dobles."""
 
@@ -143,6 +144,138 @@ def test_rechaza_encabezado_malformado(
     revisar_archivo = runpy.run_path(str(VERIFICADOR))["revisar_archivo"]
     errores = revisar_archivo(ruta)
     assert any(diagnostico in error for error in errores)
+
+
+@pytest.mark.parametrize(
+    "campo", ["OBJETIVO", "ENTRADAS", "SALIDAS", "DEPENDENCIAS", "RESTRICCIONES"]
+)
+def test_acepta_continuaciones_descriptivas(campo: str) -> None:
+    """Comprueba el encabezado completo y la unión de fragmentos del campo indicado."""
+    control = runpy.run_path(str(VERIFICADOR))
+    texto = ejemplo("muestra.py")
+    linea = next(
+        fila for fila in texto.splitlines() if fila.startswith("# " + campo + " ")
+    )
+    fragmentos = [
+        linea + "  ",
+        "#                  Continuación indentada del campo anterior.  ",
+        "#  PDF y texto.",
+    ]
+    cabecera = texto.replace(linea, "\n".join(fragmentos))
+    assert control["revisar_encabezado"](cabecera, "muestra.py") == []
+    valor = linea.partition(":")[2].strip()
+    campos, errores = control["leer_campos"](fragmentos)
+    assert errores == []
+    assert campos == {
+        campo: f"{valor} Continuación indentada del campo anterior. PDF y texto."
+    }
+
+
+@pytest.mark.parametrize(
+    ("despues_de", "linea", "diagnostico"),
+    [
+        ("Texto de prueba.", "#\n#  Sin campo previo.", "huérfana"),
+        ("Texto de prueba.", "# Faltó la sangría.", "malformado"),
+        ("Texto de prueba.", "#  \tTexto con sangría ambigua.", "ambigua"),
+        ("Texto de prueba.", "#   ENTRADAS: Repetido.", "repetido"),
+        ("Texto de prueba.", "#   CAMPO_NUEVO: Inválido.", "desconocido"),
+        ("Texto de prueba.", "#   SALIDAS sin separador", "ambigua"),
+        ("Texto de prueba.", "#   CAMPO_NUEVO = valor", "ambigua"),
+        ("Texto de prueba.", "#   HISTORIAL DE MODIFICACIONES", "ambigua"),
+        ("Texto de prueba.", "#   ====================", "ambigua"),
+        ("Texto de prueba.", "#   2026-01-01  0.1.0  Codex  Fila.", "ambigua"),
+        ("Texto de prueba.", "#   Incluir <entradas>.", "marcador de plantilla"),
+        (
+            "Texto de prueba.",
+            "#   Incluir <parte del\n#   marcador>.",
+            "marcador de plantilla",
+        ),
+        ("Vladmir Molleapasa", "#  Segundo nombre.", "huérfana"),
+        ("DESARROLLO     : CODEX", "#  Otro identificador.", "huérfana"),
+        ("FECHA CREACIÓN : 2026-01-01", "#  Otra fecha.", "huérfana"),
+        ("VERSIÓN        : 0.1.0", "#  Otra versión.", "huérfana"),
+        ("TAREA          : DEV-001", "#  Otra tarea.", "huérfana"),
+    ],
+)
+def test_rechaza_continuaciones_invalidas(
+    despues_de: str, linea: str, diagnostico: str
+) -> None:
+    """Inserta una línea en el encabezado y comprueba el motivo de su rechazo."""
+    texto = ejemplo("muestra.py")
+    assert despues_de in texto
+    cabecera = texto.replace(despues_de, despues_de + "\n" + linea, 1)
+    revisar = runpy.run_path(str(VERIFICADOR))["revisar_encabezado"]
+    assert any(diagnostico in error for error in revisar(cabecera, "muestra.py"))
+
+
+@pytest.mark.parametrize(
+    ("tarea", "desarrollo", "historial", "autor", "diagnostico"),
+    [
+        ("ENSAYO-001", "AGENTE_PRUEBA", "AGENTE_PRUEBA", "Vladmir Molleapasa", ""),
+        ("ENSAYO-001", "OTRO", "OTRO", "Vladmir Molleapasa", "no autorizado"),
+        ("ENSAYO-001", "", "AGENTE_PRUEBA", "Vladmir Molleapasa", "no autorizado"),
+        (
+            "ENSAYO-001",
+            "AGENTE_PRUEBA",
+            "CODEX",
+            "Vladmir Molleapasa",
+            "responsable del historial",
+        ),
+        (
+            "ENSAYO-001",
+            "AGENTE_PRUEBA",
+            "AGENTE_PRUEBA",
+            "Autor sintético",
+            "AUTOR debe indicar",
+        ),
+        (
+            "ENSAYO-002",
+            "AGENTE_PRUEBA",
+            "AGENTE_PRUEBA",
+            "Vladmir Molleapasa",
+            "no autorizado",
+        ),
+    ],
+)
+def test_politica_inyectada_por_tarea(
+    tarea: str,
+    desarrollo: str,
+    historial: str,
+    autor: str,
+    diagnostico: str,
+) -> None:
+    """Ensaya la asignación sintética, su alcance, el autor fijo y la última fila."""
+    cabecera = (
+        ejemplo("muestra.py")
+        .replace("DEV-001", tarea)
+        .replace("CODEX", desarrollo)
+        .replace("Codex", historial)
+        .replace("Vladmir Molleapasa", autor)
+    )
+    revisar = runpy.run_path(str(VERIFICADOR))["revisar_encabezado"]
+    errores = revisar(
+        cabecera, "muestra.py", politica={"ENSAYO-001": frozenset({"AGENTE_PRUEBA"})}
+    )
+    if diagnostico:
+        assert any(diagnostico in error for error in errores)
+    else:
+        assert errores == []
+        assert any(
+            "no autorizado" in error for error in revisar(cabecera, "muestra.py")
+        )
+
+
+def test_dev_001_rechaza_otro_desarrollador_aunque_coincida_el_historial() -> None:
+    """Comprueba con el registro operativo que el historial por sí solo no autoriza."""
+    cabecera = (
+        ejemplo("muestra.py")
+        .replace("CODEX", "AGENTE_PRUEBA")
+        .replace("Codex", "AGENTE_PRUEBA")
+    )
+    revisar = runpy.run_path(str(VERIFICADOR))["revisar_encabezado"]
+    assert revisar(cabecera, "muestra.py") == [
+        "DESARROLLO no autorizado para la tarea DEV-001"
+    ]
 
 
 def test_control_informa_omisiones_sin_editar(tmp_path: Path) -> None:

@@ -9,7 +9,7 @@
 #
 # FECHA CREACIÓN : 2026-12-07
 # ÚLTIMA REVISIÓN: 2026-12-07
-# VERSIÓN        : 0.1.0
+# VERSIÓN        : 0.2.0
 #
 # TAREA          : DEV-001
 # REQUERIMIENTOS : No aplica
@@ -24,6 +24,7 @@
 # -----------------------------------------------------------------------------
 # Fecha       Versión   Autor     Descripción
 # 2026-12-07  0.1.0     CODEX     Creación del verificador de encabezados e inspección mediante AST.
+# 2026-12-07  0.2.0     CODEX     Continuaciones descriptivas y responsables autorizados por tarea.
 # =============================================================================
 """Revisar desde la raíz con «python scripts/check_documentation.py».
 
@@ -31,12 +32,23 @@ Lee archivos UTF-8 sin importar ni ejecutar los módulos inspeccionados.
 Escribe el total de archivos conformes o los diagnósticos y devuelve 0 o 1.
 Para extender el alcance, actualizar RAICES, EXCLUIDOS o MUESTRAS y sus pruebas.
 Si cambia la plantilla, actualizar CAMPOS y la validación correspondiente.
+
+Un campo de CAMPOS_MULTILINEA admite comentarios consecutivos con dos o más
+espacios ASCII tras «#» y texto sin clave. Se quitan los espacios exteriores
+y se unen los fragmentos con un espacio. «#» termina el campo. Los dos puntos
+se reservan para declarar campos; pueden usarse en el valor de la primera línea.
+Se reservan también las etiquetas en mayúsculas, los bordes y las filas del historial.
+
+Coordinación registra cada asignación en DESARROLLADORES_POR_TAREA mediante un
+cambio versionado y revisado. Una tarea sin registro carece de autorizados.
+El identificador de DESARROLLO es exacto y sin espacios. La revisión manual
+contrasta la identidad declarada con la asignación y los cambios realizados.
 """
 
 import ast
 import re
 import sys
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from datetime import date
 from pathlib import Path
 
@@ -80,6 +92,8 @@ CAMPOS = (
 BORDE = "# " + "=" * 77
 HISTORIAL = "# HISTORIAL DE MODIFICACIONES"
 VERSION = r"[0-9]+\.[0-9]+\.[0-9]+"
+CAMPOS_MULTILINEA = {"OBJETIVO", "ENTRADAS", "SALIDAS", "DEPENDENCIAS", "RESTRICCIONES"}
+DESARROLLADORES_POR_TAREA = {"DEV-001": frozenset({"CODEX"})}
 
 
 def fecha_valida(valor: str) -> bool:
@@ -128,8 +142,68 @@ def revisar_historial(filas: list[str], campos: dict[str, str]) -> list[str]:
     return errores
 
 
-def revisar_encabezado(texto: str, nombre: str) -> list[str]:
-    """Devuelve las infracciones del encabezado inicial para el nombre de archivo dado."""
+def es_texto_de_continuacion(fragmento: str) -> bool:
+    """Distingue la prosa de una etiqueta, un separador o una fila de historial."""
+    if not fragmento or fragmento[0].isspace() or fragmento.isupper():
+        return False
+    if any(re.match(rf"{campo}\b", fragmento) for campo in CAMPOS):
+        return False
+    return not re.match(
+        r"[=#]|-{2,}|\d{4}-\d{2}-\d{2}\b|HISTORIAL\b|Fecha\s+Versión\b|"
+        r"[A-ZÁÉÍÓÚÜÑ_0-9 ]+\s*=|[A-ZÁÉÍÓÚÜÑ0-9]+_[A-ZÁÉÍÓÚÜÑ_0-9]+\b",
+        fragmento,
+    )
+
+
+def leer_campos(lineas: list[str]) -> tuple[dict[str, str], list[str]]:
+    """Devuelve los campos anteriores al historial y sus errores de estructura."""
+    campos = {}
+    errores = []
+    campo_anterior = ""
+    for linea in lineas:
+        if linea == "#":
+            campo_anterior = ""
+            continue
+        contenido = linea.removeprefix("# ")
+        clave, separador, valor = contenido.partition(":")
+        clave = clave.strip()
+        if (
+            separador
+            and linea.startswith("# ")
+            and clave in CAMPOS
+            and clave not in campos
+        ):
+            campos[clave] = valor.strip()
+            campo_anterior = clave
+            continue
+
+        if not separador and linea.startswith("#  "):
+            fragmento = contenido.lstrip(" ").rstrip()
+            if campo_anterior in CAMPOS_MULTILINEA and es_texto_de_continuacion(
+                fragmento
+            ):
+                campos[campo_anterior] = (
+                    campos[campo_anterior] + " " + fragmento
+                ).strip()
+                continue
+            errores.append(f"continuación huérfana o ambigua: {linea}")
+        else:
+            errores.append(f"campo desconocido, repetido o malformado: {linea}")
+        campo_anterior = ""
+    return campos, errores
+
+
+def revisar_encabezado(
+    texto: str,
+    nombre: str,
+    *,
+    politica: Mapping[str, frozenset[str]] = DESARROLLADORES_POR_TAREA,
+) -> list[str]:
+    """Devuelve los defectos del encabezado de nombre usando la política por tarea.
+
+    La CLI usa el registro del módulo. Las pruebas pueden proporcionar una
+    asignación sintética para comprobar la relación entre tarea y responsable.
+    """
     lineas = texto.splitlines()
     if nombre.endswith(".py"):
         # Python admite una línea de intérprete y una declaración de codificación.
@@ -142,25 +216,12 @@ def revisar_encabezado(texto: str, nombre: str) -> list[str]:
     bloque = lineas[1 : lineas.index(BORDE, 1)]
     if HISTORIAL not in bloque:
         return ["falta el historial de modificaciones"]
-    errores = []
-    if re.search(r"<[^<>\n]+>|AAAA-MM-DD|\b(?:TBD|TODO|FIXME)\b", "\n".join(bloque)):
-        errores.append("marcador de plantilla en el encabezado")
-
-    campos = {}
     inicio = bloque.index(HISTORIAL)
-    for linea in bloque[:inicio]:
-        if linea == "#":
-            continue
-        clave, separador, valor = linea.removeprefix("# ").partition(":")
-        clave = clave.strip()
-        if (
-            not linea.startswith("# ")
-            or not separador
-            or clave not in CAMPOS
-            or clave in campos
-        ):
-            errores.append(f"campo desconocido, repetido o malformado: {linea}")
-        campos[clave] = valor.strip()
+    campos, errores = leer_campos(bloque[:inicio])
+    # El historial se revisa en crudo; un marcador descriptivo puede ocupar dos líneas.
+    contenido = "\n".join([*bloque, *campos.values()])
+    if re.search(r"<[^<>\n]+>|AAAA-MM-DD|\b(?:TBD|TODO|FIXME)\b", contenido):
+        errores.append("marcador de plantilla en el encabezado")
 
     for campo in CAMPOS:
         if not campos.get(campo):
@@ -169,9 +230,11 @@ def revisar_encabezado(texto: str, nombre: str) -> list[str]:
         "PROYECTO": "Evaluación Documental en Duda Razonable",
         "ARCHIVO": nombre,
         "AUTOR": "Vladmir Molleapasa",
-        "DESARROLLO": "CODEX",
     }
-    if campos.get("TAREA") == "DEV-001":
+    tarea = campos.get("TAREA", "")
+    if campos.get("DESARROLLO") not in politica.get(tarea, frozenset()):
+        errores.append(f"DESARROLLO no autorizado para la tarea {tarea}")
+    if tarea == "DEV-001":
         esperados.update(REQUERIMIENTOS="No aplica", EXPERIMENTO="No aplica")
     for clave, esperado in esperados.items():
         if campos.get(clave) != esperado:
@@ -179,7 +242,7 @@ def revisar_encabezado(texto: str, nombre: str) -> list[str]:
     for clave in ("FECHA CREACIÓN", "ÚLTIMA REVISIÓN"):
         if not fecha_valida(campos.get(clave, "")):
             errores.append(f"{clave} debe ser una fecha ISO válida")
-    if not re.fullmatch(r"[A-Z]+-[0-9]+[A-Z]?", campos.get("TAREA", "")):
+    if not re.fullmatch(r"[A-Z]+-[0-9]+[A-Z]?", tarea):
         errores.append("TAREA debe identificar una tarea del proyecto")
     if not re.fullmatch(VERSION, campos.get("VERSIÓN", "")):
         errores.append("VERSIÓN debe tener tres componentes numéricos")
