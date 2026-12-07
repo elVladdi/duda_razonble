@@ -5,13 +5,13 @@
 # OBJETIVO       : Preparar un inventario transferible para Windows x64 ligado a un commit.
 #
 # AUTOR          : Vladmir Molleapasa
-# DESARROLLO     : CODEX
+# DESARROLLO     : CHATGPT
 #
 # FECHA CREACIÓN : 2026-12-07
 # ÚLTIMA REVISIÓN: 2026-12-07
-# VERSIÓN        : 0.1.0
+# VERSIÓN        : 0.2.0
 #
-# TAREA          : DEV-001A
+# TAREA          : DEV-003
 # REQUERIMIENTOS : No aplica
 # EXPERIMENTO    : No aplica
 #
@@ -24,6 +24,7 @@
 # -----------------------------------------------------------------------------
 # Fecha       Versión   Autor     Descripción
 # 2026-12-07  0.1.0     CODEX     Preparación atómica del bundle con licencias y huellas verificadas.
+# 2026-12-07  0.2.0     CHATGPT   AUD003-01: exportación explícita e identidad del código instalado.
 # =============================================================================
 """Ejecutar con el Python instalado: scripts/preparar_bundle.py --bundle DIR [--raiz DIR].
 
@@ -34,11 +35,13 @@ Git, sin carpetas de datos, resultados, configuración de usuario ni directorio 
 
 import argparse
 import hashlib
+import importlib
 import json
 import platform
 import shutil
 import subprocess
 import sys
+import sysconfig
 import tempfile
 import tomllib
 from email.parser import BytesParser
@@ -51,14 +54,34 @@ from packaging.tags import sys_tags
 from packaging.utils import parse_wheel_filename
 
 RUTAS = (
-    "src",
-    "scripts",
-    "tests",
+    "src/README.md",
+    "src/duda_razonable/__init__.py",
+    "src/duda_razonable/contratos.py",
+    "src/duda_razonable/ingesta.py",
+    "scripts/README.md",
+    "scripts/check.py",
+    "scripts/check_documentation.py",
+    "scripts/diagnostico.py",
+    "scripts/distribuciones.json",
+    "scripts/entorno.ps1",
+    "scripts/preparar_bundle.py",
+    "tests/README.md",
+    "tests/test_calidad.py",
+    "tests/test_paquete.py",
+    "tests/test_portabilidad.py",
+    "tests/test_contratos.py",
+    "tests/test_ingesta.py",
     "templates/header_python.txt",
     "pyproject.toml",
     "uv.lock",
     "README.md",
     "docs/portabilidad.md",
+    "docs/ingesta-local.md",
+    "schemas/README.md",
+    "schemas/expediente-1.0.0.json",
+    "schemas/expediente-2.0.0.json",
+    "configs/README.md",
+    "configs/ingesta.example.json",
 )
 REPO = "https://github.com/elVladdi/duda_razonble"
 LICENCIA_PROYECTO = (
@@ -138,6 +161,80 @@ def ruedas_fijadas(lock: dict) -> list[dict]:
     return ruedas
 
 
+def exportar_codigo(raiz: Path, codigo: Path, sha: str) -> None:
+    """Exporta exclusivamente archivos técnicos regulares del commit indicado."""
+    git = ["git", "-C", str(raiz)]
+    if codigo.resolve().is_relative_to(raiz.resolve()):
+        raise ValueError("El archivo exportado debe quedar fuera del checkout")
+    arbol = subprocess.check_output([*git, "ls-tree", "-r", "-z", sha, "--", *RUTAS])
+    entradas = {}
+    for registro in arbol.split(b"\0"):
+        if registro:
+            meta, nombre = registro.split(b"\t", 1)
+            entradas[nombre.decode("utf-8")] = meta.split()[0]
+    if set(entradas) != set(RUTAS) or any(m not in (b"100644", b"100755") for m in entradas.values()):
+        raise ValueError("Falta archivo técnico o hay un enlace en el commit")
+    subprocess.run(
+        [*git, "archive", "--format=zip", "-o", codigo, sha, "--", *RUTAS], check=True
+    )
+    with ZipFile(codigo) as fuentes:
+        if (fuentes.comment.decode("ascii") != sha
+                or {n for n in fuentes.namelist() if not n.endswith("/")} != set(RUTAS)):
+            raise ValueError("Archive no corresponde a la lista positiva o al SHA")
+
+
+def verificar_instalado(raiz: Path, sha: str, bundle: Path | None,
+                        hash_manifiesto: str | None) -> None:
+    """Contrasta módulos importados con fuentes verificadas por Git o bundle.
+
+    En modo editable exige el origen exacto del checkout limpio; en modo
+    restaurado exige el manifiesto confiable, archive y módulos no editables.
+    No descarga ni modifica nada.
+    """
+    if len(sha) != 40 or any(c not in "0123456789abcdef" for c in sha):
+        raise ValueError("SHA esperado inválido")
+    if bundle is None:
+        git = ["git", "-C", str(raiz)]
+        if (subprocess.check_output([*git, "rev-parse", "HEAD"], text=True).strip() != sha
+                or subprocess.check_output([*git, "status", "--porcelain"])):
+            raise ValueError("Checkout distinto o sucio")
+        for nombre in ("__init__", "contratos", "ingesta"):
+            modulo = importlib.import_module("duda_razonable" + ("" if nombre == "__init__" else "." + nombre))
+            esperado = raiz / "src" / "duda_razonable" / (nombre + ".py")
+            if Path(modulo.__file__).resolve() != esperado.resolve():
+                raise ValueError("Importación no corresponde al editable")
+            # Git comprueba el contenido lógico incluso con conversión CRLF.
+            blob = subprocess.check_output([*git, "show", f"{sha}:src/duda_razonable/{nombre}.py"])
+            if esperado.read_bytes().replace(b"\r\n", b"\n") != blob.replace(b"\r\n", b"\n"):
+                raise ValueError("Fuente importada distinta del commit")
+            print("Módulo verificado:", nombre, huella(esperado))
+    else:
+        ruta_m = bundle / "manifiesto.json"
+        if not hash_manifiesto or huella(ruta_m) != hash_manifiesto.lower():
+            raise ValueError("Manifiesto no verificado")
+        m = json.loads(ruta_m.read_text(encoding="utf-8"))
+        if m["commit"] != sha:
+            raise ValueError("Commit distinto en manifiesto")
+        items = [x for x in m["artefactos"] if x["archivo"] == "codigo.zip"]
+        codigo = bundle / "codigo.zip"
+        if len(items) != 1 or huella(codigo) != items[0]["sha256"]:
+            raise ValueError("Archive no verificado")
+        with ZipFile(codigo) as fuentes:
+            if fuentes.comment.decode("ascii") != sha:
+                raise ValueError("SHA de archive distinto")
+            for ruta in RUTAS:
+                if (raiz / ruta).read_bytes() != fuentes.read(ruta):
+                    raise ValueError("Fuente restaurada distinta del archive")
+            for nombre in ("__init__", "contratos", "ingesta"):
+                modulo = importlib.import_module("duda_razonable" + ("" if nombre == "__init__" else "." + nombre))
+                instalado = Path(sysconfig.get_path("purelib")) / "duda_razonable" / (nombre + ".py")
+                if (Path(modulo.__file__).resolve() != instalado.resolve()
+                        or instalado.read_bytes() != fuentes.read("src/duda_razonable/" + nombre + ".py")):
+                    raise ValueError("Paquete instalado distinto del archive")
+                print("Módulo verificado:", nombre, huella(instalado))
+    print("Identidad del código verificada:", sha)
+
+
 def preparar(raiz: Path, carpeta: Path) -> dict:
     """Exporta las fuentes del HEAD, reúne sus dependencias y devuelve el manifiesto."""
     if (sys.platform, platform.machine().lower(), platform.python_version()) != (
@@ -151,9 +248,7 @@ def preparar(raiz: Path, carpeta: Path) -> dict:
     if subprocess.check_output([*git, "status", "--porcelain"]):
         raise ValueError("Preparar desde un clon limpio del commit elegido")
     codigo = carpeta / "codigo.zip"
-    subprocess.run(
-        [*git, "archive", "--format=zip", "-o", codigo, sha, "--", *RUTAS], check=True
-    )
+    exportar_codigo(raiz, codigo, sha)
     with ZipFile(codigo) as fuentes:
         fijados = json.loads(fuentes.read("scripts/distribuciones.json"))
         lock = tomllib.loads(fuentes.read("uv.lock").decode())
@@ -204,10 +299,21 @@ def main() -> int:
     """Publica un directorio nuevo solo después de verificar todos los artefactos."""
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--raiz", type=Path, default=Path(__file__).resolve().parents[1])
-    cli.add_argument("--bundle", type=Path, required=True)
+    cli.add_argument("--bundle", type=Path)
+    cli.add_argument("--verificar-instalado", action="store_true")
+    cli.add_argument("--sha")
+    cli.add_argument("--hash-manifiesto")
     args = cli.parse_args()
-    destino = args.bundle.resolve()
     try:
+        raiz = args.raiz.resolve()
+        if args.verificar_instalado:
+            verificar_instalado(raiz, args.sha or "", args.bundle, args.hash_manifiesto)
+            return 0
+        if args.bundle is None:
+            raise ValueError("Indique destino del bundle")
+        destino = args.bundle.resolve()
+        if destino.is_relative_to(raiz) or raiz.is_relative_to(destino):
+            raise ValueError("El bundle debe quedar fuera del checkout")
         if destino.exists():
             raise ValueError("La ruta de bundle debe ser nueva")
         destino.parent.mkdir(parents=True, exist_ok=True)

@@ -62,3 +62,5 @@ La importación debe imprimir `0.1.0` y `git status --short` debe quedar vacío.
 
 ### Ingesta local (candidato DEV-002/003/004)
 [Protocolo de validación y comandos PowerShell](docs/ingesta-local.md). [Contratos versionados](schemas/README.md). No hay aprobación ni validación de expedientes reales todavía; no enviar datos a GitHub o a agentes.
+
+Para el candidato corregido, use [verificación de identidad y reutilización editable/restaurada](docs/portabilidad.md#5-reutilización-y-comprobación-del-candidato-aud003-01) antes de cualquier ingesta. El bundle nuevo incluye archivos técnicos de la suite actual; un paquete 0.1.0 antiguo no acredita el SHA candidato. Ingesta real sujeta a revisión y autorización.

@@ -9,9 +9,9 @@
 #
 # FECHA CREACIÓN : 2026-12-07
 # ÚLTIMA REVISIÓN: 2026-12-07
-# VERSIÓN        : 0.2.1
+# VERSIÓN        : 0.3.0
 #
-# TAREA          : DEV-001A
+# TAREA          : DEV-003
 # REQUERIMIENTOS : No aplica
 # EXPERIMENTO    : No aplica
 #
@@ -26,6 +26,7 @@
 # 2026-12-07  0.1.0     CODEX     Creación de la verificación para AUD-03 y futuras PR.
 # 2026-12-07  0.2.0     CODEX     Identidad por head y versiones según lock y metadatos.
 # 2026-12-07  0.2.1     CHATGPT   Entorno nativo de PowerShell para AUD1A-01.
+# 2026-12-07  0.3.0     CHATGPT   AUD003-01: restauración del nuevo bundle y verificación de imports.
 # =============================================================================
 name: Verificación integral
 on:
@@ -39,7 +40,7 @@ jobs:
   verificar:
     if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: windows-2025
-    timeout-minutes: 15
+    timeout-minutes: 25
     env:
       SHA_ESPERADO: ${{ github.event.pull_request.head.sha }}
       PYTHONUTF8: '1'
@@ -143,6 +144,31 @@ jobs:
           $env:PSModulePath = Join-Path $PSHOME 'Modules'
           uv run --locked python scripts/check.py
           if ($LASTEXITCODE -ne 0) { throw "Control integrado fallo: $LASTEXITCODE" }
+
+      - name: Preparar y restaurar bundle del candidato (AUD003-01)
+        shell: powershell
+        run: |
+          $env:PSModulePath = Join-Path $PSHOME 'Modules'
+          $bundle = Join-Path $env:RUNNER_TEMP 'bundle-dev003'
+          $destino = Join-Path $env:RUNNER_TEMP 'restaurado-dev003'
+          $python = (Resolve-Path '.venv/Scripts/python.exe').Path
+          & $python scripts/preparar_bundle.py --raiz (Get-Location).Path --verificar-instalado --sha $env:SHA_ESPERADO
+          if ($LASTEXITCODE) { throw 'Identidad editable incorrecta' }
+          & $python scripts/preparar_bundle.py --raiz (Get-Location).Path --bundle $bundle
+          if ($LASTEXITCODE) { throw 'Preparacion de bundle fallida' }
+          $hash = (Get-FileHash (Join-Path $bundle 'manifiesto.json') -Algorithm SHA256).Hash
+          powershell.exe -NoProfile -File (Join-Path $bundle 'entorno.ps1') -Modo Offline -Bundle $bundle -Destino $destino -HashManifiesto $hash
+          if ($LASTEXITCODE) { throw 'Restauracion offline fallida' }
+          $restaurado = Join-Path $destino 'venv/Scripts/python.exe'
+          $codigo = Join-Path $destino 'codigo'
+          Push-Location $codigo
+          try {
+            & $restaurado scripts/preparar_bundle.py --raiz $codigo --verificar-instalado --sha $env:SHA_ESPERADO --bundle $bundle --hash-manifiesto $hash
+            if ($LASTEXITCODE) { throw 'Identidad restaurada incorrecta' }
+            & $restaurado -m pytest -q tests/test_ingesta.py -k modulo_cli
+            if ($LASTEXITCODE) { throw 'Smoke offline fallido' }
+          } finally { Pop-Location }
+          'Bundle restaurado desde cache nueva con flags offline/no-index/no-python-downloads; runner no desconectado fisicamente.'
 
       - name: Comprobar hashes finales y estado de Git
         shell: pwsh

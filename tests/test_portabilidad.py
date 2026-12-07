@@ -5,13 +5,13 @@
 # OBJETIVO       : Verificar límites de publicación, asignación documental y rechazo previo a instalar.
 #
 # AUTOR          : Vladmir Molleapasa
-# DESARROLLO     : CODEX
+# DESARROLLO     : CHATGPT
 #
 # FECHA CREACIÓN : 2026-12-07
 # ÚLTIMA REVISIÓN: 2026-12-07
-# VERSIÓN        : 0.1.0
+# VERSIÓN        : 0.2.0
 #
-# TAREA          : DEV-001A
+# TAREA          : DEV-003
 # REQUERIMIENTOS : No aplica
 # EXPERIMENTO    : No aplica
 #
@@ -24,6 +24,7 @@
 # -----------------------------------------------------------------------------
 # Fecha       Versión   Autor     Descripción
 # 2026-12-07  0.1.0     CODEX     Casos de privacidad, integridad, asignación y selección de wheels.
+# 2026-12-07  0.2.0     CHATGPT   Pruebas de archive por SHA y destino externo [AUD003-01].
 # =============================================================================
 """Casos pequeños de DEV-001A; no descargan distribuciones ni requieren equipos físicos."""
 
@@ -34,6 +35,7 @@ import subprocess
 import sys
 from pathlib import Path
 from unittest.mock import patch
+from zipfile import ZipFile
 
 import pytest
 
@@ -126,3 +128,47 @@ def test_instalador_rechaza_antes_de_extraer(
     )
     assert p.returncode != 0 and mensaje.encode("ascii") in p.stderr
     assert not destino.exists()
+
+
+def test_archive_lista_positiva(tmp_path: Path) -> None:
+    """Exporta el commit de un Git temporal, sin archivos ajenos ni privados."""
+    modulo = runpy.run_path(str(SCRIPTS / "preparar_bundle.py"))
+    raiz = tmp_path / "clon"
+    raiz.mkdir()
+    git = ["git", "-C", str(raiz)]
+    subprocess.run([*git, "init", "-q"], check=True)
+    subprocess.run([*git, "config", "user.email", "prueba@example.invalid"], check=True)
+    subprocess.run([*git, "config", "user.name", "Prueba"], check=True)
+    permitidas = set(modulo["RUTAS"])
+    necesarias = {"schemas/expediente-2.0.0.json", "configs/ingesta.example.json",
+                 "docs/ingesta-local.md", "scripts/check.py", "tests/test_contratos.py",
+                 "tests/test_ingesta.py", "tests/test_portabilidad.py"}
+    assert necesarias <= permitidas
+    ajenas = {"data/privado.json", "results/resumen.md", "tests/privado.json",
+              "configs/usuario.json", "scripts/ajeno.bin", "src/ajeno.txt"}
+    for nombre in permitidas | ajenas:
+        ruta = raiz / nombre
+        ruta.parent.mkdir(parents=True, exist_ok=True)
+        ruta.write_bytes(b"minimo")
+    subprocess.run([*git, "add", "-f", "."], check=True)
+    subprocess.run([*git, "commit", "-qm", "prueba"], check=True)
+    sha = subprocess.check_output([*git, "rev-parse", "HEAD"], text=True).strip()
+    codigo = tmp_path / "codigo.zip"
+    modulo["exportar_codigo"](raiz, codigo, sha)
+    with ZipFile(codigo) as z:
+        assert z.comment.decode("ascii") == sha
+        assert {n for n in z.namelist() if not n.endswith("/")} == permitidas
+        assert all(z.read(n) == b"minimo" for n in necesarias)
+    with pytest.raises(ValueError, match="fuera del checkout"):
+        modulo["exportar_codigo"](raiz, raiz / "codigo.zip", sha)
+
+
+def test_bundle_dentro_checkout(tmp_path: Path) -> None:
+    """El destino interno se rechaza antes de descargar o crear directorios."""
+    raiz = tmp_path / "clon"
+    raiz.mkdir()
+    destino = raiz / "nuevo" / "bundle"
+    p = subprocess.run([sys.executable, SCRIPTS / "preparar_bundle.py", "--raiz",
+                        raiz, "--bundle", destino], capture_output=True)
+    assert p.returncode != 0
+    assert not destino.parent.exists()

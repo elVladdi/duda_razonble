@@ -1,6 +1,6 @@
 # Instalar y trasladar el entorno mínimo
 
-Esta entrega instala el paquete `duda-razonable` 0.1.0 y sus herramientas de desarrollo. En Windows x64 se necesita PowerShell de 64 bits, `tar.exe` y permiso de escritura en una carpeta del operador. Para obtener el clon y preparar el bundle se necesita Git. El destino offline solo necesita PowerShell y tar. Cada intento usa un destino vacío. Use rutas cortas, preferiblemente fuera del clon. Elija una ubicación privada con permisos de usuario para diagnósticos y cachés.
+Esta entrega instala el paquete `duda-razonable` 0.1.0 y sus herramientas de desarrollo. En Windows x64 se necesita PowerShell de 64 bits, `tar.exe` y permiso de escritura en una carpeta del operador. Para obtener el clon y preparar el bundle se necesita Git. El destino offline solo necesita PowerShell y tar. Cada intento usa un destino vacío. Use rutas cortas, obligatoriamente fuera del clon para bundle, entorno restaurado y diagnósticos. Elija una ubicación privada con permisos de usuario para diagnósticos y cachés.
 
 ## 1. Obtener el candidato en la laptop
 
@@ -72,3 +72,45 @@ Primero se comprueba el manifiesto y cada archivo. Un artefacto ausente o distin
 ## Laboratorio y ampliaciones
 
 En un equipo autorizado, registre sistema, arquitectura, Python/ABI, capacidad de disco, RAM, GPU/VRAM/controlador, restricciones de ejecución, acceso al medio y permisos institucionales. En Linux con Python 3.11, el diagnóstico previsto es `python3 -B scripts/diagnostico.py --raiz . --salida ../diagnostico-lab`; su ejecución en Linux queda pendiente de prueba. El bundle de esta entrega corresponde exclusivamente a Windows x64. Para otra plataforma habrá que fijar distribuciones y wheels compatibles, cotejar origen, licencia y hashes y repetir la restauración en esa plataforma. Las dependencias o modelos futuros se incorporarán en su tarea de selección con versión, licencia, huella y prueba de transferencia. La validación de dirección en la laptop precede al cierre.
+
+
+## 5. Reutilización y comprobación del candidato (AUD003-01)
+
+Antes de ingesta, seleccionar SHA aprobado por dirección. La versión de distribución 0.1.0 no identifica el código. El archive incorpora por lista positiva archivos exactos del commit (incluye esquemas, configs y guía de ingesta); no exporta datos, resultados, archivos privados ni .git. La preparación es online; la restauración usa flags offline/no-index/no-python-downloads y caché nueva. CI no acredita desconexión física. Mantener el equipo de ingesta desconectado según autorización.
+
+**A. Entorno editable existente.** Desde el checkout limpio del SHA elegido (obtenerlo antes de desconectar). Usar intérprete absoluto del venv editable que apunta a ese checkout:
+
+```powershell
+$sha = Read-Host 'SHA aprobado'
+$python = Read-Host 'Python absoluto del venv editable'
+$raiz = (Get-Location).Path
+if ((git rev-parse HEAD) -cne $sha -or (git status --porcelain)) { throw 'Checkout incorrecto' }
+& $python scripts/preparar_bundle.py --raiz $raiz --verificar-instalado --sha $sha
+if ($LASTEXITCODE) { throw 'Importaciones no corresponden al candidato' }
+& $python scripts/check.py
+if ($LASTEXITCODE) { throw 'Control integrado fallido' }
+& $python -m pytest -q tests/test_ingesta.py -k modulo_cli
+if ($LASTEXITCODE) { throw 'Smoke fallido' }
+```
+
+No reinstalar si coincide. Si el editable apunta a otro clon, usar el intérprete correcto o preparar un bundle nuevo conforme a B; no usar un módulo antiguo. No resolver dependencias durante ingesta.
+
+**B. Entorno no editable/restaurado.** Un bundle DEV-001A no contiene los módulos actuales. Preferir restaurar el bundle del candidato según 3–4 en destino nuevo si el entorno no corresponde. Para reutilizar uno ya restaurado que corresponde al SHA, verificar el hash de manifiesto obtenido por canal de confianza, el archive y los bytes de fuentes y módulos instalados en site-packages:
+
+```powershell
+$sha = Read-Host 'SHA aprobado'
+$bundle = Read-Host 'Bundle verificado del candidato'
+$hashManifiesto = Read-Host 'SHA-256 confiable de manifiesto.json'
+$offline = Read-Host 'Entorno restaurado del candidato'
+$codigo = Join-Path $offline 'codigo'
+$python = Join-Path $offline 'venv/Scripts/python.exe'
+Set-Location -LiteralPath $codigo
+& $python scripts/preparar_bundle.py --raiz $codigo --verificar-instalado --sha $sha --bundle $bundle --hash-manifiesto $hashManifiesto
+if ($LASTEXITCODE) { throw 'Restaurar bundle nuevo del SHA; no usar el paquete antiguo' }
+& $python scripts/check.py
+if ($LASTEXITCODE) { throw 'Control integrado fallido' }
+& $python -m pytest -q tests/test_ingesta.py -k modulo_cli
+if ($LASTEXITCODE) { throw 'Smoke fallido' }
+```
+
+Si el bundle es antiguo o no se acredita correspondencia, no actualizar desde un checkout arbitrario: restaurar el bundle nuevo con el procedimiento 4, que instala el paquete exacto desde archive y wheels locales fijados. No se exige reinstalar un entorno ya verificado. Verificar hash del instalador antes de ejecutarlo. Las pruebas del smoke son entradas mínimas temporales, no casos de evaluación. Tras verificar identidad usar ese mismo intérprete y directorio, sin uv run para ingesta.
