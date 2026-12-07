@@ -1,6 +1,6 @@
 # Backlog técnico inicial
 
-IDs estables; estado detallado en STATUS.md. Las dependencias son de entrega: prototipos aislados pueden adelantarse con fixtures, pero no aprobar integración sin sus dependencias. DEV-001 está en cierre técnico; DEV-001A y tareas posteriores no están autorizadas para ejecución automática. Cada siguiente tarea necesita prompt y aceptación de coordinación.
+IDs estables; estado detallado en STATUS.md. Las dependencias son de entrega: prototipos aislados pueden adelantarse con fixtures, pero no aprobar integración sin sus dependencias. DEV-001 aprobado; cerrado al fusionar PR #2. DEV-001A autorizada, pendiente de ejecución; DEV-002 y posteriores no autorizadas. Cada siguiente tarea necesita prompt y aceptación de coordinación.
 
 | ID | Paquete | Entregable | Referencia | Depende de |
 |---|---|---|---|---|
@@ -25,4 +25,4 @@ IDs estables; estado detallado en STATUS.md. Las dependencias son de entrega: pr
 
 Los paquetes son propuestas técnicas, no compromisos de negocio. Los datos reales y reglas detalladas requieren autorización institucional y canal aprobado. DEV-013 se desglosará en tareas menores antes de implementarse.
 
-Dirección ejecutará cada entrega funcional en su equipo autorizado. Los cuatro expedientes iniciales solo aportan validación funcional, no sustituyen H2 ni el conjunto reservado de evaluación. La API de producción podrá entregar documentación desde almacenamiento local/remoto/nube autorizada, detrás de una interfaz de acceso documental; no desarrollar conectores antes de necesitarlos. Las asignaciones a Codex pueden agrupar tareas compatibles sin perder criterios ni trazabilidad; no iniciar DEV-001A antes del cierre de DEV-001.
+Dirección ejecutará cada entrega funcional en su equipo autorizado. Los cuatro expedientes iniciales solo aportan validación funcional, no sustituyen H2 ni el conjunto reservado de evaluación. La API de producción podrá entregar documentación desde almacenamiento local/remoto/nube autorizada, detrás de una interfaz de acceso documental; no desarrollar conectores antes de necesitarlos. Las asignaciones a Codex pueden agrupar tareas compatibles sin perder criterios ni trazabilidad; iniciar DEV-001A únicamente desde main integrado.

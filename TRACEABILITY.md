@@ -23,3 +23,6 @@ Registro de planificación, no reproducción del RIN institucional. Cada fila em
 
 ## Evidencia por tarea
 Al cerrar una tarea, registrar: ID, RF exactos cubiertos y no cubiertos, E, actividad cronograma, archivos, test ID, resultado real, SHA/PR, auditoría y aprobación. No dar cobertura total a un RF por una prueba parcial. DEV-001 es habilitante y no implementa RF funcionales.
+
+## DEV-001 — evidencia de cierre
+Actividad 1.2 habilitante, RF/E No aplica, sin cobertura funcional. PR #2; código auditado 923e14388789c43466935d019d4d5dca01a8aedf, CI 14ebad5adc76ccee9f0e78e1e55f68daed92a606 run 47859850227/job 146770687814, 47 pruebas conformes, auditoría final 9faf3b909dfd235a807f2802cd4ca1643eb7de3a y aprobación de dirección 2026-12-07 en agents/tasks/DEV-001/approval.md. Integración acreditada mediante merge de PR #2. AUD-05 diferido y limitación de CI documental registrada; DEV-001A autorizada, sin cobertura RF/E.
