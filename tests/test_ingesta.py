@@ -7,7 +7,7 @@
 # DESARROLLO     : CHATGPT
 # FECHA CREACIÓN : 2026-12-07
 # ÚLTIMA REVISIÓN: 2026-12-07
-# VERSIÓN        : 0.1.0
+# VERSIÓN        : 0.1.1
 # TAREA          : DEV-004
 # REQUERIMIENTOS : RF-01–06,42,51 (parcial)
 # EXPERIMENTO    : No aplica
@@ -19,11 +19,14 @@
 # -----------------------------------------------------------------------------
 # Fecha       Versión   Autor     Descripción
 # 2026-12-07  0.1.0     CHATGPT   Implementación inicial.
+# 2026-12-07  0.1.1     CHATGPT   Pruebas de módulo ejecutable y copia restaurada.
 # =============================================================================
 """Pruebas de ingesta con archivos ficticios mínimos y sin datos reales."""
 
 import json
 import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -66,6 +69,8 @@ def test_inventario(tmp_path: Path, capsys: pytest.CaptureFixture) -> None:
     exp = leer(salida)
     assert [d["ruta"] for d in exp["documentos"]] == sorted(originales)
     assert len(exp["duplicados"]) == 1
+    assert all(d["id"] != d["archivo_id"] for d in exp["documentos"])
+    assert leer(salida, "manifiesto.json")["escritura_finalizada"] is True
     estados = {d["ruta"]: d["estado"] for d in exp["documentos"]}
     assert estados["c.pdf"] == "firma_invalida"
     assert estados["d.pdf"] == "inventariado"
@@ -137,8 +142,6 @@ def test_enlace(tmp_path: Path) -> None:
 @pytest.mark.skipif(os.name != "nt", reason="junction específica de Windows")
 def test_junction(tmp_path: Path) -> None:
     """Rechaza junction de Windows sin seguirla."""
-    import subprocess
-
     raiz, docs = estructura(tmp_path)
     enlace = docs / "junction"
     resultado = subprocess.run(["cmd", "/c", "mklink", "/J", str(enlace),
@@ -191,3 +194,25 @@ def test_hardlink(tmp_path: Path) -> None:
     except OSError:
         pytest.skip("plataforma sin enlaces duros")
     assert correr(raiz, tmp_path / "s") == 2
+
+
+def test_clon_restaurado(tmp_path: Path) -> None:
+    """Reconoce copia offline que carece de carpeta Git."""
+    raiz, _ = estructura(tmp_path)
+    clon = tmp_path / "codigo"
+    (clon / "src" / "duda_razonable").mkdir(parents=True)
+    (clon / "pyproject.toml").touch()
+    assert correr(raiz, clon / "salida") == 2
+    assert not (clon / "salida").exists()
+
+
+def test_modulo_cli(tmp_path: Path) -> None:
+    """Ejecuta el comando documentado sobre un archivo temporal mínimo."""
+    raiz, docs = estructura(tmp_path)
+    (docs / "a.txt").write_bytes(b"a")
+    salida = tmp_path / "s"
+    p = subprocess.run([sys.executable, "-m", "duda_razonable.ingesta",
+                        "--raiz", str(raiz), "--expediente", "EXP-001",
+                        "--salida", str(salida)], capture_output=True, text=True)
+    assert p.returncode == 0, p.stderr
+    assert leer(salida)["documentos"][0]["estado"] == "inventariado"

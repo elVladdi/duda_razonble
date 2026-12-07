@@ -7,7 +7,7 @@
 # DESARROLLO     : CHATGPT
 # FECHA CREACIÓN : 2026-12-07
 # ÚLTIMA REVISIÓN: 2026-12-07
-# VERSIÓN        : 0.1.0
+# VERSIÓN        : 0.1.1
 # TAREA          : DEV-002
 # REQUERIMIENTOS : RF-01,12–16,21–26,33,47 (contratos)
 # EXPERIMENTO    : No aplica
@@ -19,6 +19,7 @@
 # -----------------------------------------------------------------------------
 # Fecha       Versión   Autor     Descripción
 # 2026-12-07  0.1.0     CHATGPT   Implementación inicial.
+# 2026-12-07  0.1.1     CHATGPT   Separación de identidad lógica y archivo; integridad semántica.
 # =============================================================================
 """Contratos provisionales, serializables y sin reglas de valoración."""
 
@@ -518,6 +519,11 @@ def identificador(expediente: str, ruta: str) -> str:
     return hashlib.sha256((expediente + "\0" + ruta).encode("utf-8")).hexdigest()
 
 
+def identificador_archivo(expediente: str, ruta: str) -> str:
+    """Identifica el archivo con espacio de nombres distinto del documento lógico."""
+    return hashlib.sha256(("archivo\0" + expediente + "\0" + ruta).encode("utf-8")).hexdigest()
+
+
 def validar_estructura(valor: object, esquema: dict) -> None:
     """Valida el subconjunto JSON Schema utilizado; rechaza tipos y claves inválidos."""
     if "$ref" in esquema:
@@ -573,7 +579,9 @@ def validar_expediente(valor: object) -> Expediente:
                 or "\\" in ruta or ":" in ruta or "\0" in ruta):
             raise ValueError("ruta relativa inválida")
         esperado = identificador(exp["expediente_id"], ruta)
-        if doc["id"] != esperado or doc["archivo_id"] != esperado or ruta in rutas:
+        if (doc["id"] != esperado
+                or doc["archivo_id"] != identificador_archivo(exp["expediente_id"], ruta)
+                or ruta in rutas):
             raise ValueError("identidad de archivo inválida o repetida")
         rutas.add(ruta)
         docs[doc["id"]] = doc
@@ -588,6 +596,8 @@ def validar_expediente(valor: object) -> Expediente:
             raise ValueError("versión sin huella")
         if doc["estado"] in ("inventariado", "firma_invalida", "no_soportado") and h is None:
             raise ValueError("estado sin huella")
+        if doc["estado"] in ("no_legible", "limite", "modificado") and h is not None:
+            raise ValueError("huella no acreditada para estado de incidencia")
         if not doc["motivo"]:
             raise ValueError("motivo ausente")
     esperado_grupos = {h: sorted(ids) for h, ids in hashes.items() if len(ids) > 1}
@@ -605,8 +615,19 @@ def validar_expediente(valor: object) -> Expediente:
             if not item["id"] or item["id"] in ids:
                 raise ValueError("identidad de evidencia repetida o vacía")
             ids.add(item["id"])
+            clave_valor = ("valor" if "valor" in item else
+                           "importe" if "importe" in item else "descripcion")
+            contenido = item[clave_valor]
+            if item["estado"] == "presente":
+                if not contenido or not item["fuentes"]:
+                    raise ValueError("evidencia presente sin contenido o fuente")
+                if clave_valor == "importe" and not re.fullmatch(r"-?[0-9]+(?:\.[0-9]+)?", contenido):
+                    raise ValueError("importe no decimal")
+            elif contenido is not None:
+                raise ValueError("valor afirmado sin estado presente")
             for fuente in item["fuentes"]:
                 doc = docs.get(fuente["documento_id"])
-                if doc is None or doc["version_id"] != fuente["version_id"]:
+                if (doc is None or doc["version_id"] != fuente["version_id"]
+                        or fuente["pagina"] == 0):
                     raise ValueError("referencia documental inválida")
     return exp

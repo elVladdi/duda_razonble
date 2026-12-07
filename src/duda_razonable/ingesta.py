@@ -7,7 +7,7 @@
 # DESARROLLO     : CHATGPT
 # FECHA CREACIÓN : 2026-12-07
 # ÚLTIMA REVISIÓN: 2026-12-07
-# VERSIÓN        : 0.1.1
+# VERSIÓN        : 0.1.2
 # TAREA          : DEV-004
 # REQUERIMIENTOS : RF-01–06,42,51 (parcial)
 # EXPERIMENTO    : No aplica
@@ -20,6 +20,7 @@
 # Fecha       Versión   Autor     Descripción
 # 2026-12-07  0.1.0     CHATGPT   Implementación inicial.
 # 2026-12-07  0.1.1     CHATGPT   Normalización y límites de rutas; manifiesto final.
+# 2026-12-07  0.1.2     CHATGPT   Protección de copias sin Git e identidad separada.
 # =============================================================================
 """Ingesta local de solo lectura; CLI offline y códigos 0, 1 o 2.
 
@@ -45,6 +46,7 @@ from duda_razonable.contratos import (
     Documento,
     Expediente,
     identificador,
+    identificador_archivo,
     validar_expediente,
 )
 
@@ -98,14 +100,22 @@ def dentro(ruta: Path, raiz: Path) -> bool:
     return ruta == raiz or ruta.is_relative_to(raiz)
 
 
+def es_clon(ruta: Path) -> bool:
+    """Reconoce Git y copias de código restauradas sin metadatos Git."""
+    return (ruta / ".git").exists() or (
+        (ruta / "pyproject.toml").is_file()
+        and (ruta / "src" / "duda_razonable").is_dir()
+    )
+
+
 def fuera_clon(ruta: Path) -> None:
     """Rechaza rutas bajo un checkout y solapamientos con el clon activo."""
     for origen in (Path.cwd(), Path(__file__).resolve()):
         for padre in (origen, *origen.parents):
-            if (padre / ".git").exists() and (dentro(ruta, padre) or dentro(padre, ruta)):
+            if es_clon(padre) and (dentro(ruta, padre) or dentro(padre, ruta)):
                 raise Seguridad("ruta solapada con clon")
     for padre in (ruta, *ruta.parents):
-        if (padre / ".git").exists():
+        if es_clon(padre):
             raise Seguridad("ruta dentro de clon")
 
 
@@ -185,7 +195,7 @@ class AccesoLocal:
         extension = ruta.suffix.lower()
         tipo, _, _ = tipo_archivo(extension, b"")
         doc: Documento = {
-            "id": id_doc, "ruta": relativa, "archivo_id": id_doc, "version_id": None,
+            "id": id_doc, "ruta": relativa, "archivo_id": identificador_archivo(expediente, relativa), "version_id": None,
             "sha256": None, "tamano": info.st_size, "extension": extension,
             "tipo": tipo, "estado": "no_legible", "motivo": "lectura_fallida",
             "fecha_modificacion_ns": info.st_mtime_ns if info.st_mtime_ns >= 0 else None,
