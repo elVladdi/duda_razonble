@@ -7,7 +7,7 @@
 # DESARROLLO     : CHATGPT
 # FECHA CREACIÓN : 2026-12-07
 # ÚLTIMA REVISIÓN: 2026-12-07
-# VERSIÓN        : 0.1.0
+# VERSIÓN        : 0.1.1
 # TAREA          : DEV-004
 # REQUERIMIENTOS : RF-01–06,42,51 (parcial)
 # EXPERIMENTO    : No aplica
@@ -19,6 +19,7 @@
 # -----------------------------------------------------------------------------
 # Fecha       Versión   Autor     Descripción
 # 2026-12-07  0.1.0     CHATGPT   Implementación inicial.
+# 2026-12-07  0.1.1     CHATGPT   Normalización y límites de rutas; manifiesto final.
 # =============================================================================
 """Ingesta local de solo lectura; CLI offline y códigos 0, 1 o 2.
 
@@ -39,7 +40,13 @@ from pathlib import Path
 from typing import Protocol
 
 from duda_razonable import __version__
-from duda_razonable.contratos import VERSION, Documento, Expediente, identificador, validar_expediente
+from duda_razonable.contratos import (
+    VERSION,
+    Documento,
+    Expediente,
+    identificador,
+    validar_expediente,
+)
 
 MOTOR = "ingesta-1.0.0"
 BLOQUE = 1024 * 1024
@@ -60,6 +67,17 @@ def comprobar_ruta(ruta: Path, nueva: bool = False) -> Path:
     """Exige ruta absoluta sin ascensos ni enlaces en ningún componente existente."""
     if not ruta.is_absolute() or ".." in ruta.parts:
         raise Seguridad("ruta inválida")
+    if os.name == "nt":
+        # No admitir UNC, rutas de dispositivo, ADS ni alias de puntos/espacios.
+        if not re.fullmatch(r"[A-Za-z]:", ruta.drive):
+            raise Seguridad("unidad no local")
+        for nombre in ruta.parts[1:]:
+            if ":" in nombre or nombre.endswith((".", " ")):
+                raise Seguridad("componente de ruta ambiguo")
+        import ctypes
+
+        if ctypes.windll.kernel32.GetDriveTypeW(ruta.anchor) not in (2, 3, 6):
+            raise Seguridad("unidad no local")
     for parte in reversed((ruta, *ruta.parents)):
         try:
             info = parte.lstat()
@@ -71,7 +89,8 @@ def comprobar_ruta(ruta: Path, nueva: bool = False) -> Path:
             raise Seguridad("enlace o reparse point")
         if parte != ruta and not stat.S_ISDIR(info.st_mode):
             raise Seguridad("ancestro no directorio")
-    return ruta
+    # Resolver alias de nombre corto y normalizar la capitalización antes de comparar.
+    return ruta.resolve(strict=not nueva)
 
 
 def dentro(ruta: Path, raiz: Path) -> bool:
@@ -94,8 +113,8 @@ def preparar(raiz: Path, expediente: str, salida: Path, anterior: Path | None) -
     """Comprueba aislamiento y colisiones antes de cualquier escritura."""
     if not re.fullmatch(r"EXP-00[1-4]", expediente):
         raise Seguridad("expediente inválido")
-    comprobar_ruta(raiz)
-    comprobar_ruta(salida, nueva=True)
+    raiz = comprobar_ruta(raiz)
+    salida = comprobar_ruta(salida, nueva=True)
     fuera_clon(raiz)
     fuera_clon(salida)
     if not raiz.is_dir() or salida.exists() or dentro(salida, raiz) or dentro(raiz, salida):
@@ -104,9 +123,10 @@ def preparar(raiz: Path, expediente: str, salida: Path, anterior: Path | None) -
     if not documentos.is_dir():
         raise Seguridad("documentos no es directorio")
     if anterior is not None:
-        comprobar_ruta(anterior)
+        anterior = comprobar_ruta(anterior)
         fuera_clon(anterior)
-        if dentro(anterior, raiz) or dentro(anterior, salida) or not anterior.is_file():
+        if (dentro(anterior, raiz) or dentro(anterior, salida)
+                or not anterior.is_file() or anterior.lstat().st_nlink != 1):
             raise Seguridad("inventario anterior inseguro")
     return documentos
 
@@ -168,7 +188,7 @@ class AccesoLocal:
             "id": id_doc, "ruta": relativa, "archivo_id": id_doc, "version_id": None,
             "sha256": None, "tamano": info.st_size, "extension": extension,
             "tipo": tipo, "estado": "no_legible", "motivo": "lectura_fallida",
-            "fecha_modificacion_ns": max(0, info.st_mtime_ns),
+            "fecha_modificacion_ns": info.st_mtime_ns if info.st_mtime_ns >= 0 else None,
         }
         if info.st_nlink != 1:
             raise Seguridad("archivo con enlaces duros")
@@ -336,6 +356,10 @@ def main(argv: list[str] | None = None) -> int:
         if any(v <= 0 for v in limites.values()):
             raise Seguridad("límites inválidos")
         documentos = preparar(args.raiz, args.expediente, args.salida, args.anterior)
+        args.raiz = comprobar_ruta(args.raiz)
+        args.salida = comprobar_ruta(args.salida, nueva=True)
+        if args.anterior is not None:
+            args.anterior = comprobar_ruta(args.anterior)
         anterior = cargar_anterior(args.anterior)
         if anterior is not None and anterior["expediente_id"] != args.expediente:
             raise Seguridad("cruce de expedientes")
@@ -355,16 +379,17 @@ def main(argv: list[str] | None = None) -> int:
         args.salida.mkdir(mode=0o700)
         escribir(args.salida / "privado.json", exp)
         escribir(args.salida / "cambios-privado.json", cambios)
-        escribir(args.salida / "manifiesto.json", {
-            **agregado, "fecha_utc": datetime.now(timezone.utc).isoformat(),
-            "limites": limites,
-        })
         escribir(args.salida / "resumen-publicable.json", agregado)
         # Markdown agregado, sin nombres, rutas, hashes ni textos de documentos.
         with (args.salida / "resumen.md").open("x", encoding="utf-8") as archivo:
             archivo.write("# Inventario agregado\n\n")
             for clave, valor in agregado.items():
                 archivo.write(f"- {clave}: {valor}\n")
+        # El manifiesto es el último archivo y acredita finalización de escrituras.
+        escribir(args.salida / "manifiesto.json", {
+            **agregado, "fecha_utc": datetime.now(timezone.utc).isoformat(),
+            "limites": limites, "escritura_finalizada": True,
+        })
     except (OSError, ValueError, RecursionError):
         print("Ingesta detenida: ruta, seguridad, contrato o escritura inválida.", file=sys.stderr)
         return 2

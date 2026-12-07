@@ -59,3 +59,6 @@ git status --short
 ```
 
 La importación debe imprimir `0.1.0` y `git status --short` debe quedar vacío. El comando integrado ejecuta Ruff, pytest y el verificador documental en ese orden. Devuelve el primer código distinto de cero y detiene la secuencia. Para consultar solo los diagnósticos de documentación, ejecuta `uv run --locked python scripts/check_documentation.py` desde la raíz. El verificador comprueba campos, fechas, historial y presencia de docstrings. La exactitud de sus contenidos se revisa manualmente.
+
+### Ingesta local (candidato DEV-002/003/004)
+[Protocolo de validación y comandos PowerShell](docs/ingesta-local.md). [Contratos versionados](schemas/README.md). No hay aprobación ni validación de expedientes reales todavía; no enviar datos a GitHub o a agentes.
