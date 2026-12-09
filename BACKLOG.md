@@ -1,6 +1,6 @@
 # Backlog técnico inicial
 
-IDs estables; estado detallado en STATUS.md. Las dependencias son de entrega: prototipos aislados pueden adelantarse con fixtures, pero no aprobar integración sin sus dependencias. DEV-001 aprobado; cerrado al fusionar PR #2. DEV-001A aprobada; cierre al integrar PR #4. DEV-002/003/004 autorizadas conjuntamente el 2026-12-07; DEV-005 y posteriores no autorizadas. Cada siguiente tarea necesita prompt y aceptación de coordinación.
+IDs estables; estado detallado en STATUS.md. Las dependencias son de entrega: prototipos aislados pueden adelantarse con fixtures, pero no aprobar integración sin sus dependencias. DEV-001 aprobado; cerrado al fusionar PR #2. DEV-001A aprobada; cierre al integrar PR #4. DEV-002/003/004 aprobadas el 2026-12-09, cierre al integrar PR #6; DEV-005 autorizada el mismo día tras dicha integración; DEV-006 y posteriores no autorizadas. Cada siguiente tarea necesita prompt y aceptación de coordinación.
 
 | ID | Paquete | Entregable | Referencia | Depende de |
 |---|---|---|---|---|

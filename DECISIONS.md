@@ -20,6 +20,8 @@
 
 | ADR-014 | Sustitución temporal de CODEX por CHATGPT exclusivamente para DEV-002/003/004, con chat de desarrollo separado de coordinación y auditoría; atribución real y pruebas verificables | Aprobado por dirección 2026-12-07; sin cambio de alcance, calidad ni autorización para otras tareas |
 
+| ADR-015 | DEV-005 experimental incremental: todos los archivos, ejecución offline y licencias aptas para uso institucional; mantener MD/JSON, ajustar durante experimentación, no exigir umbrales previos, diferir integración; CODEX solo código/pruebas unitarias | Directriz y autorización de dirección 2026-12-09; no elige motor definitivo ni amplía a DEV-006 |
+
 Aprobación de GOV-001 y DEV-001 por dirección: agents/tasks/DEV-001/approval.md. No constituye aprobación institucional de datos, modelos ni infraestructura. Deuda CI específica de PR #2 registrada para DEV-001A.
 
 Cada nueva decisión documenta contexto, opciones, razones, consecuencias, fecha, estado y aprobador. No inventar aprobaciones. No se seleccionó licencia, servicio LLM, infraestructura, modelo definitivo ni tamaño muestral.
