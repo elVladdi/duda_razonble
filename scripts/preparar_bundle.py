@@ -5,13 +5,13 @@
 # OBJETIVO       : Preparar un inventario transferible para Windows x64 ligado a un commit.
 #
 # AUTOR          : Vladmir Molleapasa
-# DESARROLLO     : CHATGPT
+# DESARROLLO     : CODEX
 #
 # FECHA CREACIÓN : 2026-12-07
-# ÚLTIMA REVISIÓN: 2026-12-07
-# VERSIÓN        : 0.2.1
+# ÚLTIMA REVISIÓN: 2026-12-09
+# VERSIÓN        : 0.3.0
 #
-# TAREA          : DEV-003
+# TAREA          : DEV-004
 # REQUERIMIENTOS : No aplica
 # EXPERIMENTO    : No aplica
 #
@@ -26,6 +26,7 @@
 # 2026-12-07  0.1.0     CODEX     Preparación atómica del bundle con licencias y huellas verificadas.
 # 2026-12-07  0.2.0     CHATGPT   AUD003-01: exportación explícita e identidad del código instalado.
 # 2026-12-07  0.2.1     CHATGPT   FUNC004-01: incorporar esquema 2.1.0 al bundle técnico.
+# 2026-12-09  0.3.0     CODEX     Incluir la cola, sus pruebas y ejemplo en el bundle verificado.
 # =============================================================================
 """Ejecutar con el Python instalado: scripts/preparar_bundle.py --bundle DIR [--raiz DIR].
 
@@ -59,6 +60,7 @@ RUTAS = (
     "src/duda_razonable/__init__.py",
     "src/duda_razonable/contratos.py",
     "src/duda_razonable/ingesta.py",
+    "src/duda_razonable/cola.py",
     "scripts/README.md",
     "scripts/check.py",
     "scripts/check_documentation.py",
@@ -84,6 +86,8 @@ RUTAS = (
     "schemas/expediente-2.1.0.json",
     "configs/README.md",
     "configs/ingesta.example.json",
+    "configs/cola.example.json",
+    "tests/test_cola.py",
 )
 REPO = "https://github.com/elVladdi/duda_razonble"
 LICENCIA_PROYECTO = (
@@ -200,7 +204,7 @@ def verificar_instalado(raiz: Path, sha: str, bundle: Path | None,
         if (subprocess.check_output([*git, "rev-parse", "HEAD"], text=True).strip() != sha
                 or subprocess.check_output([*git, "status", "--porcelain"])):
             raise ValueError("Checkout distinto o sucio")
-        for nombre in ("__init__", "contratos", "ingesta"):
+        for nombre in ("__init__", "contratos", "ingesta", "cola"):
             modulo = importlib.import_module("duda_razonable" + ("" if nombre == "__init__" else "." + nombre))
             esperado = raiz / "src" / "duda_razonable" / (nombre + ".py")
             if Path(modulo.__file__).resolve() != esperado.resolve():
@@ -227,7 +231,7 @@ def verificar_instalado(raiz: Path, sha: str, bundle: Path | None,
             for ruta in RUTAS:
                 if (raiz / ruta).read_bytes() != fuentes.read(ruta):
                     raise ValueError("Fuente restaurada distinta del archive")
-            for nombre in ("__init__", "contratos", "ingesta"):
+            for nombre in ("__init__", "contratos", "ingesta", "cola"):
                 modulo = importlib.import_module("duda_razonable" + ("" if nombre == "__init__" else "." + nombre))
                 instalado = Path(sysconfig.get_path("purelib")) / "duda_razonable" / (nombre + ".py")
                 if (Path(modulo.__file__).resolve() != instalado.resolve()

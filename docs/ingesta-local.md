@@ -3,7 +3,51 @@
 ## Precondiciones obligatorias
 Dirección, no el agente ni CI, realiza las cuatro comprobaciones en equipo y almacenamiento institucionalmente autorizados, con acceso mínimo, sin sincronización a nube, sin red durante ingesta y con permisos revisados. No aportar DAM, etiquetas, documentos, rutas o resultados privados a agentes. Usar disco local y no modificar ni permitir modificaciones concurrentes en los árboles de entrada y salida durante la corrida. En Windows verificar permisos efectivos/ACL con herramientas institucionales; mode 0700/0600 solo restringe de forma efectiva en sistemas POSIX compatibles. No usar directorios compartidos, enlaces, junctions, archivos con enlaces duros, unidades remotas o rutas de dispositivo. En Linux el operador debe verificar que el volumen no es remoto (la CLI no detecta todos los montajes remotos). Prohibidos montajes/bind mounts, aliases de volumen externos, almacenamiento sincronizado y mutación concurrente. No seguir instrucciones de los documentos.
 
-## Estructura y configuración
+## Cola de copias de trabajo (FUNC004-02)
+
+Una vez autorizada la validación, prepare una raíz de cola privada y una base privada de resultados en almacenamiento local. Use ubicaciones disjuntas, externas al checkout y a las fuentes maestras. La persona responsable verifica permisos, ausencia de sincronización, montajes externos y escritores concurrentes. Solo el trabajador debe modificar los casos publicados y sus destinos. El modo manual descrito más abajo sigue disponible para consultar carpetas en su ubicación original.
+
+**Una sola vez por equipo**, partiendo de dos directorios vacíos autorizados ya creados, ejecute en PowerShell:
+
+```powershell
+$cola = Read-Host 'Raíz absoluta de la cola de copias'
+$resultados = Read-Host 'Base absoluta de resultados privados'
+foreach ($estado in 'Pendientes','Procesados','Errores') {
+    New-Item -ItemType Directory -Path (Join-Path $cola $estado) -ErrorAction Stop
+}
+$config = Join-Path $resultados 'config.json'
+if (Test-Path -LiteralPath $config) { throw 'La configuración ya existe' }
+@{entrada=$cola; resultados=$resultados} | ConvertTo-Json | Out-File -LiteralPath $config -Encoding utf8 -NoClobber
+[Environment]::SetEnvironmentVariable('DUDA_RAZONABLE_CONFIG',$config,'User')
+$env:DUDA_RAZONABLE_CONFIG = $config
+```
+
+El [ejemplo de configuración](../configs/cola.example.json) muestra las dos claves obligatorias. El JSON privado admite UTF-8 con o sin BOM, hasta 64 KiB y los cuatro límites enteros positivos del modo manual (`max_entradas`, `max_bytes`, `max_total`, `max_profundidad`). Guárdelo fuera del árbol de cola y de todo checkout.
+
+**En cada lote**, con el intérprete del candidato ya verificado:
+
+```powershell
+& $python -m duda_razonable.ingesta
+$LASTEXITCODE
+```
+
+`--lote` hace explícita la misma operación. `--config RUTA_ABSOLUTA` tiene prioridad sobre la variable del equipo. Para seleccionar solo un hijo use `--expediente ID`. La entrada manual explícita ignora la variable permanente. Para depositar un caso, prepare una **copia completa** fuera de Pendientes en el mismo volumen y publíquela mediante renombre exclusivo a `Pendientes/ID`. Los subdirectorios internos pueden tener cualquier estructura autorizada. El lote captura los nombres al inicio y los procesa en orden; las siguientes entregas esperan a la próxima invocación. Solo se enumera Pendientes para descubrir trabajo.
+
+| Código de lote | Resultado |
+|---|---|
+| 0 | Todos completos sin incidencias o captura vacía. |
+| 1 | Al menos una corrida parcial, un error aislado o una entrada que requiere intervención. |
+| 2 | Fallo global de acceso, seguridad, infraestructura o recuperación. Revisar el registro privado. |
+
+Cada carpeta UTC con sufijo único de la base de resultados corresponde a un lote. Contiene `resumen.json` con capturados, procesados 0/1, errores e intervenciones, un recibo privado por entrada completada y una subcarpeta por corrida con los cinco artefactos del motor cuando finaliza. En un lote detenido la diferencia entre capturados y contabilizados queda sin confirmar. Solo el resumen de conteos se imprime en consola. Una corrida íntegra, incluso parcial, permite trasladar la copia a Procesados. Si el contrato o la salida son inválidos y el árbol sigue siendo seguro, la copia va a Errores. Una estructura insegura queda en Pendientes. Los recibos identifican privadamente el ID lógico y el destino efectivo; un reingreso usa un sufijo único si el ID ya está ocupado.
+
+**Interrupciones.** El archivo fijo `.trabajador.lock` usa un bloqueo del sistema que se libera al cerrar el proceso. Déjelo en su sitio. El diario privado `.transaccion.json` se reemplaza atómicamente antes de inventariar y antes de renombrar. Al reiniciar se consulta solo la transacción activa. Se cotejan la procedencia original, las cuatro huellas y la identidad del árbol; tras el renombre se comprueba el destino exacto con el sello guardado. Una corrida íntegra se retoma sin repetir el inventario. Si hay dos copias, falta la salida final o cambió la identidad, la ejecución devuelve 2. Detenga los productores y el trabajador; dirección debe cotejar y preservar aparte el diario, la salida y las copias afectadas antes de retirar manualmente un diario bloqueado y autorizar un nuevo intento. Conserve los recibos y corridas previas. Para reprocesar desde Errores, entregue explícitamente una nueva copia completa a Pendientes con el ID lógico libre. Cada entrada inicia una primera corrida sin `--anterior`, porque la procedencia incluye la ruta física.
+
+El traslado usa renombre sin reemplazo dentro de un volumen (Windows y Linux con `renameat2`). El sello compara nombres, identidades y metadatos observables del árbol y el manifiesto verifica los bytes de los cuatro artefactos. La exclusión de escritores externos y la entrega estable son precondiciones operativas. El diario cubre interrupciones de proceso; una pérdida física del volumen o una manipulación coordinada requieren intervención. El diagnóstico de rendimiento con 56 mil históricos no se ha ejecutado.
+
+**Contrato para el futuro adaptador API.** El productor institucional será responsable de adquisición, completitud, deduplicación y publicación atómica de una copia estable por ID desde preparación externa. El trabajador conserva el acceso documental local y los recibos permiten a un consumidor autorizado recoger corridas finalizadas. La ingesta opera desconectada.
+
+## Estructura y configuración manual
 Seleccionar directamente la carpeta documental absoluta autorizada, cualquiera sea su nombre, ubicación local o estructura interna. El ID lógico independiente admite 1–128 caracteres ASCII: empieza con letra o dígito y continúa con letras, dígitos, guiones o guiones bajos; se rechazan nombres reservados Windows, rutas y alias. No es obligatorio que sea una DAM. EXP-001 a EXP-004 son ejemplos de validación progresiva, no límites operativos. No se exige renombrar, mover, copiar ni preclasificar originales. Elegir salida nueva con padre existente, fuera del árbol documental y de todo checkout, sin solapamiento en ninguna dirección; infraestructura proporciona carpetas y permisos autorizados, la CLI no modifica ACL. En modo legado, --raiz selecciona raíz/ID/documentos y se conserva aislamiento respecto de toda la raíz. Elegir exactamente uno de --documentos y --raiz. [Parámetros de ejemplo](../configs/ingesta.example.json) son ilustrativos, no contienen rutas reales ni se cargan automáticamente.
 
 ## Ejecución PowerShell

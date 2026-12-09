@@ -5,13 +5,13 @@
 # OBJETIVO       : Detectar incumplimientos estructurales de encabezados y docstrings.
 #
 # AUTOR          : Vladmir Molleapasa
-# DESARROLLO     : CHATGPT
+# DESARROLLO     : CODEX
 #
 # FECHA CREACIÓN : 2026-12-07
-# ÚLTIMA REVISIÓN: 2026-12-07
-# VERSIÓN        : 0.2.2
+# ÚLTIMA REVISIÓN: 2026-12-09
+# VERSIÓN        : 0.2.3
 #
-# TAREA          : DEV-002
+# TAREA          : DEV-004
 # REQUERIMIENTOS : No aplica
 # EXPERIMENTO    : No aplica
 #
@@ -27,6 +27,7 @@
 # 2026-12-07  0.2.0     CODEX     Continuaciones descriptivas y responsables autorizados por tarea.
 # 2026-12-07  0.2.1     CODEX     Registro de la asignación autorizada para DEV-001A.
 # 2026-12-07  0.2.2     CHATGPT   Registro de asignaciones DEV-002/003/004.
+# 2026-12-09  0.2.3     CODEX     Registrar la reasignación de FUNC004-02 a CODEX.
 # =============================================================================
 """Revisar desde la raíz con «python scripts/check_documentation.py».
 
@@ -100,7 +101,7 @@ DESARROLLADORES_POR_TAREA = {
     "DEV-001A": frozenset({"CODEX"}),
     "DEV-002": frozenset({"CHATGPT"}),
     "DEV-003": frozenset({"CHATGPT"}),
-    "DEV-004": frozenset({"CHATGPT"}),
+    "DEV-004": frozenset({"CHATGPT", "CODEX"}),
 }
 
 

@@ -1,0 +1,279 @@
+# =============================================================================
+# PROYECTO       : Evaluación Documental en Duda Razonable
+# ARCHIVO        : test_cola.py
+# COMPONENTE     : Pruebas de cola
+# OBJETIVO       : Verificar aislamiento, traslados y recuperación de caídas.
+#
+# AUTOR          : Vladmir Molleapasa
+# DESARROLLO     : CODEX
+#
+# FECHA CREACIÓN : 2026-12-09
+# ÚLTIMA REVISIÓN: 2026-12-09
+# VERSIÓN        : 0.1.0
+#
+# TAREA          : DEV-004
+# REQUERIMIENTOS : RF-01–06,42,51 (parcial)
+# EXPERIMENTO    : No aplica
+#
+# ENTRADAS       : Carpetas temporales con archivos mínimos ficticios.
+# SALIDAS        : Aserciones sobre estado físico, integridad y privacidad.
+# DEPENDENCIAS   : pytest, biblioteca estándar y paquete instalado.
+# RESTRICCIONES  : Sin red ni expedientes reales.
+#
+# HISTORIAL DE MODIFICACIONES
+# -----------------------------------------------------------------------------
+# Fecha       Versión   Autor     Descripción
+# 2026-12-09  0.1.0     CODEX     Implementación de FUNC004-02, versión 2.
+# =============================================================================
+"""Pruebas del trabajador con copias temporales y el motor instalado."""
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from duda_razonable import cola, ingesta
+
+
+@pytest.fixture
+def entorno(tmp_path: Path) -> tuple[Path, Path, Path]:
+    """Prepara la infraestructura y configuración privada con BOM."""
+    raiz, base = tmp_path / "entrada", tmp_path / "salidas"
+    base.mkdir()
+    for estado in cola.ESTADOS:
+        (raiz / estado).mkdir(parents=True)
+    config = base / "config.json"
+    config.write_text(json.dumps(dict(entrada=str(raiz), resultados=str(base))), encoding="utf-8-sig")
+    return raiz, base, config
+
+
+def depositar(raiz: Path, nombre: str = "Ejemplo", archivo: str = "nota.txt") -> Path:
+    """Deposita una copia de prueba con anidamiento arbitrario."""
+    caso = raiz / "Pendientes" / nombre
+    (caso / "nivel").mkdir(parents=True)
+    (caso / "nivel" / archivo).write_bytes(b"contenido de prueba")
+    return caso
+
+
+def test_modulo_cli_lote(entorno, monkeypatch, capsys):
+    """Procesa por variable permanente y por parámetro, incluidos reingreso e individual."""
+    raiz, base, config = entorno
+    depositar(raiz)
+    otro = depositar(raiz, "Segundo", "nota.bin")
+    monkeypatch.setenv("DUDA_RAZONABLE_CONFIG", str(config))
+    p = subprocess.run([sys.executable, "-m", "duda_razonable.ingesta", "--expediente", "Ejemplo"],
+                       capture_output=True)
+    assert p.returncode == 0 and b"Ejemplo" not in p.stdout + p.stderr
+    assert otro.exists()
+    lote = subprocess.run([sys.executable, "-m", "duda_razonable.ingesta"], capture_output=True)
+    assert lote.returncode == 1 and b"Segundo" not in lote.stdout + lote.stderr
+    depositar(raiz)
+    assert ingesta.main(["--lote", "--config", str(config)]) == 0
+    destinos = list((raiz / "Procesados").glob("Ejemplo*"))
+    assert len(destinos) == 2
+    assert all((d / "nivel/nota.txt").read_bytes() == b"contenido de prueba" for d in destinos)
+    assert len(list(base.glob("*/*/manifiesto.json"))) == 3
+    assert not any(p for p in (raiz / "Pendientes").iterdir())
+    assert ingesta.main([]) == 0
+    assert "Ejemplo" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("cambio", ["duplicado", "tipo", "relativa", "solapada", "desconocida",
+                                     "interior", "checkout", "excesiva"])
+def test_config_invalida(entorno, cambio):
+    """Las configuraciones ambiguas o inseguras fallan antes del bloqueo."""
+    raiz, base, config = entorno
+    datos = dict(entrada=str(raiz), resultados=str(base))
+    if cambio == "duplicado":
+        texto = '{"entrada":"a",' + json.dumps(datos)[1:]
+    elif cambio == "excesiva":
+        texto = " " * 65537
+    else:
+        if cambio == "interior":
+            config = raiz / "config.json"
+        datos.update({"tipo": {"max_bytes": True}, "relativa": {"entrada": "relativa"},
+                      "checkout": {"entrada": str(Path.cwd())},
+                      "solapada": {"resultados": str(raiz / "Errores")},
+                      "desconocida": {"token": "x"}}.get(cambio, {}))
+        texto = json.dumps(datos)
+    config.write_text(texto)
+    assert ingesta.main(["--config", str(config)]) == 2
+    assert not (raiz / ".trabajador.lock").exists()
+
+
+def test_conflictos_y_ayuda(entorno):
+    """La ayuda y los conflictos no abren la configuración."""
+    for args, codigo in [(["--help"], 0), (["--config", "x", "--max-total", "1"], 2),
+                         (["--config", "x", "--documentos", "x"], 2),
+                         (["--lote", "--expediente", "Caso"], 2)]:
+        with pytest.raises(SystemExit) as fallo:
+            ingesta.main(args)
+        assert fallo.value.code == codigo
+
+
+def test_aislados(entorno, monkeypatch):
+    """Combina salidas 0, 1, 2 y una estructura insegura sin mover esta última."""
+    raiz, base, config = entorno
+    for nombre in ("A", "B", "C"):
+        depositar(raiz, nombre)
+    (raiz / "Pendientes/B/nivel/otro.bin").touch()
+    (raiz / "Pendientes/archivo").touch()
+    (raiz / "Pendientes/no valido").mkdir()
+    (depositar(raiz, "Repo") / ".git").mkdir()
+    real = ingesta.inventariar
+
+    def alterado(args, limites):
+        """Daña un artefacto después de producir el manifiesto de la copia C."""
+        valor = real(args, limites)
+        if args.expediente == "C":
+            (args.salida / "resumen.md").write_bytes(b"alterado")
+        return valor
+
+    monkeypatch.setattr(ingesta, "inventariar", alterado)
+    assert cola.ejecutar(config, None) == 1
+    assert (raiz / "Errores/C/nivel/nota.txt").is_file()
+    resumen = json.loads(next(base.glob("*/resumen.json")).read_bytes())
+    assert resumen == dict(estado="finalizado", capturados=6, procesados_0=1,
+                           procesados_1=1, errores=1, intervencion=3)
+
+
+def test_sin_barrido(entorno, monkeypatch):
+    """Prohíbe enumerar estados históricos o abrir artefactos de una corrida anterior."""
+    raiz, base, config = entorno
+    depositar(raiz)
+    assert cola.ejecutar(config, None) == 0
+    historico, = [p for p in base.iterdir() if p.is_dir()]
+    scan, listar, abrir = os.scandir, os.listdir, os.open
+
+    def vigilar(path):
+        """Falla si se enumeran raíces históricas o sus expedientes."""
+        ruta = Path(path)
+        assert ruta != base and not any(ruta.is_relative_to(p) for p in
+                                         (raiz / "Procesados", raiz / "Errores", historico))
+
+    def escanear(path):
+        """Instrumenta el recorrido por scandir."""
+        vigilar(path)
+        return scan(path)
+
+    def enumerar(path):
+        """Instrumenta también Path.iterdir de Python 3.11."""
+        vigilar(path)
+        return listar(path)
+
+    def vigilar_apertura(path, *args, **kwargs):
+        """Falla si se leen archivos de la corrida previa."""
+        assert not Path(path).is_relative_to(historico)
+        return abrir(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "scandir", escanear)
+    monkeypatch.setattr(os, "listdir", enumerar)
+    monkeypatch.setattr(os, "open", vigilar_apertura)
+    depositar(raiz, "Nuevo")
+    assert cola.ejecutar(config, None) == 0
+
+
+@pytest.mark.parametrize("punto", ["antes", "salida", "renombre", "contradiccion"])
+def test_caida(entorno, monkeypatch, punto):
+    """Recupera solo una transacción inequívoca sin ejecutar dos veces el inventario."""
+    raiz, base, config = entorno
+    copia = depositar(raiz)
+    motor = ingesta.inventariar
+    mover = cola.trasladar
+
+    def interrumpir(args, limites):
+        """Simula terminación abrupta antes o después de escribir la corrida."""
+        if punto != "antes":
+            motor(args, limites)
+        raise KeyboardInterrupt
+
+    def tras_renombre(origen, destino):
+        """Interrumpe tras el renombre y opcionalmente introduce un origen contradictorio."""
+        mover(origen, destino)
+        if punto == "contradiccion":
+            copia.mkdir()
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as m:
+        if punto in ("antes", "salida"):
+            m.setattr(ingesta, "inventariar", interrumpir)
+        else:
+            m.setattr(cola, "trasladar", tras_renombre)
+        with pytest.raises(KeyboardInterrupt):
+            cola.ejecutar(config, None)
+    assert (raiz / ".transaccion.json").exists()
+    bloqueada = punto in ("antes", "contradiccion")
+    assert ingesta.main(["--config", str(config)]) == (2 if bloqueada else 0)
+    assert (raiz / ".transaccion.json").exists() == bloqueada
+    assert len(list(base.glob("*/*/manifiesto.json"))) == int(punto != "antes")
+
+
+def test_bloqueo_traslado_y_llegada(entorno, monkeypatch):
+    """Rechaza otro trabajador; una llegada posterior espera y un fallo conserva el diario."""
+    raiz, _, config = entorno
+    with cola.trabajador(raiz):
+        assert ingesta.main(["--config", str(config)]) == 2
+    depositar(raiz)
+    real = cola.trasladar
+
+    def fallo(origen, destino):
+        """Simula denegación de acceso en el instante del renombre."""
+        raise PermissionError
+
+    monkeypatch.setattr(cola, "trasladar", fallo)
+    assert ingesta.main(["--config", str(config)]) == 2
+    assert (raiz / "Pendientes/Ejemplo").is_dir()
+    monkeypatch.setattr(cola, "trasladar", real)
+    assert cola.ejecutar(config, None) == 0
+    depositar(raiz, "Inicial")
+
+    def llegada(origen, destino):
+        """Deposita otra copia una vez que la captura de lote ya está cerrada."""
+        depositar(raiz, "Tardia")
+        real(origen, destino)
+
+    monkeypatch.setattr(cola, "trasladar", llegada)
+    assert cola.ejecutar(config, None) == 0
+    assert (raiz / "Pendientes/Tardia").is_dir()
+
+
+def test_enlace_duro_y_renombre_sin_reemplazo(entorno):
+    """Un hardlink permanece en Pendientes y el renombre jamás pisa un destino vacío."""
+    raiz, _, config = entorno
+    caso = depositar(raiz)
+    os.link(caso / "nivel/nota.txt", caso / "otra.txt")
+    assert cola.ejecutar(config, None) == 1
+    destino = raiz / "Procesados/Ejemplo"
+    destino.mkdir()
+    with pytest.raises(OSError):
+        cola.trasladar(caso, destino)
+    assert caso.exists() and list(destino.iterdir()) == []
+
+
+def test_sustitucion_entre_inventario_y_traslado(entorno, monkeypatch):
+    """Una modificación posterior al inventario bloquea el renombre y conserva evidencia."""
+    raiz, _, config = entorno
+    caso = depositar(raiz)
+    real = cola.planificar
+
+    def mutacion(*args):
+        """Añade contenido después de fijar el destino."""
+        real(*args)
+        (caso / "nuevo.txt").touch()
+
+    monkeypatch.setattr(cola, "planificar", mutacion)
+    assert ingesta.main(["--config", str(config)]) == 2
+    assert caso.exists() and (raiz / ".transaccion.json").is_file()
+
+
+def test_destino_inseguro(entorno, monkeypatch):
+    """Una carpeta de estado que pasa a ser montaje impide iniciar el lote."""
+    raiz, _, config = entorno
+    caso = depositar(raiz)
+    original = os.path.ismount
+    monkeypatch.setattr(os.path, "ismount", lambda p: p == raiz / "Errores" or original(p))
+    assert ingesta.main(["--config", str(config)]) == 2
+    assert caso.exists() and not (raiz / ".trabajador.lock").exists()

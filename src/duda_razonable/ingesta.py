@@ -4,10 +4,10 @@
 # COMPONENTE     : Ingesta documental local
 # OBJETIVO       : Inventariar archivos y comparar instantáneas sin extracción.
 # AUTOR          : Vladmir Molleapasa
-# DESARROLLO     : CHATGPT
+# DESARROLLO     : CODEX
 # FECHA CREACIÓN : 2026-12-07
-# ÚLTIMA REVISIÓN: 2026-12-07
-# VERSIÓN        : 0.3.0
+# ÚLTIMA REVISIÓN: 2026-12-09
+# VERSIÓN        : 0.4.0
 # TAREA          : DEV-004
 # REQUERIMIENTOS : RF-01–06,42,51 (parcial)
 # EXPERIMENTO    : No aplica
@@ -24,6 +24,7 @@
 # 2026-12-07  0.2.0     CHATGPT   AUD004-01/02: aislamiento transitivo, manifiesto y procedencia verificables.
 # 2026-12-07  0.2.1     CHATGPT   Validación completa de estructura de manifiesto y preflight de metadatos VCS.
 # 2026-12-07  0.3.0     CHATGPT   FUNC004-01: entrada directa y legado con ID general y seguridad común.
+# 2026-12-09  0.4.0     CODEX     Separar el motor compartido y despachar la cola configurada.
 # =============================================================================
 """Ingesta local de solo lectura; CLI offline y códigos 0, 1 o 2.
 
@@ -505,65 +506,87 @@ class ParserSeguro(argparse.ArgumentParser):
         self.exit(2, "Parámetros inválidos. Consulte --help.\n")
 
 
+LIMITES = dict(max_entradas=10000, max_bytes=256 * BLOQUE,
+               max_total=4 * 1024 * BLOQUE, max_profundidad=32)
+
+
+def inventariar(args: argparse.Namespace, limites: dict[str, int]) -> dict:
+    """Publica una primera corrida o una comparación y devuelve su resumen."""
+    documentos = preparar(args.raiz, args.expediente, args.salida, args.anterior,
+                         documentos=args.documentos)
+    args.salida = comprobar_ruta(args.salida, nueva=True)
+    if args.anterior is not None:
+        args.anterior = comprobar_ruta(args.anterior)
+    origen = procedencia(documentos, args.expediente)
+    anterior, manifiesto_anterior = cargar_anterior(args.anterior, origen, args.expediente)
+    exp = crear_inventario(AccesoLocal(documentos, **limites), args.expediente)
+    cambios = comparar(exp, anterior)
+    estados = dict(sorted(Counter(d["estado"] for d in exp["documentos"]).items()))
+    parcial = any(k != "inventariado" for k in estados)
+    agregado = {
+        "schema_version": VERSION, "motor": MOTOR, "paquete": __version__,
+        "estado": "parcial" if parcial else "completo",
+        "archivos": len(exp["documentos"]), "estados": estados,
+        "grupos_duplicados": len(exp["duplicados"]),
+        "comparacion": anterior is not None,
+        "cambios": {k: len(v) for k, v in cambios.items()},
+    }
+    if preparar(args.raiz, args.expediente, args.salida, args.anterior,
+                documentos=args.documentos) != documentos:
+        raise Seguridad("entrada modificada")
+    args.salida.mkdir(mode=0o700)
+    escribir(args.salida / "privado.json", exp)
+    escribir(args.salida / "cambios-privado.json", cambios)
+    escribir(args.salida / "resumen-publicable.json", agregado)
+    # Markdown agregado, sin nombres, rutas, hashes ni textos de documentos.
+    with (args.salida / "resumen.md").open("x", encoding="utf-8") as archivo:
+        archivo.write("# Inventario agregado\n\n")
+        for clave, valor in agregado.items():
+            archivo.write(f"- {clave}: {valor}\n")
+    # El manifiesto es el último archivo y acredita finalización de escrituras.
+    escribir(args.salida / "manifiesto.json", {
+        **agregado, "fecha_utc": datetime.now(timezone.utc).isoformat(),
+        "limites": limites, "escritura_finalizada": True,
+        "formato_manifiesto": FORMATO_MANIFIESTO,
+        "expediente_id": args.expediente, "procedencia_privada": origen,
+        "manifiesto_anterior_sha256": manifiesto_anterior,
+        "artefactos_sha256": {n: huella_archivo(args.salida / n) for n in ARTEFACTOS},
+    })
+    return agregado
+
+
 def main(argv: list[str] | None = None) -> int:
-    """Ejecuta ingesta; 0 completo sin incidencias, 1 parcial, 2 error estructural."""
-    parser = ParserSeguro(description="Inventario local sin extracción ni red")
-    entrada = parser.add_mutually_exclusive_group(required=True)
-    entrada.add_argument("--documentos", type=Path, help="Carpeta documental absoluta seleccionada")
-    entrada.add_argument("--raiz", type=Path, help="Modo legado: raíz/ID/documentos")
-    parser.add_argument("--expediente", required=True)
-    parser.add_argument("--salida", required=True, type=Path)
+    """Selecciona el modo manual o procesa copias desde la cola configurada."""
+    parser = ParserSeguro(description="Inventario local sin extracción ni red", allow_abbrev=False)
+    entrada = parser.add_mutually_exclusive_group()
+    entrada.add_argument("--documentos", type=Path)
+    entrada.add_argument("--raiz", type=Path)
+    seleccion = parser.add_mutually_exclusive_group()
+    seleccion.add_argument("--lote", action="store_true")
+    seleccion.add_argument("--expediente")
+    parser.add_argument("--config", type=Path)
+    parser.add_argument("--salida", type=Path)
     parser.add_argument("--anterior", type=Path)
-    parser.add_argument("--max-entradas", type=int, default=10000)
-    parser.add_argument("--max-bytes", type=int, default=256 * BLOQUE)
-    parser.add_argument("--max-total", type=int, default=4 * 1024 * BLOQUE)
-    parser.add_argument("--max-profundidad", type=int, default=32)
+    for clave in LIMITES:
+        parser.add_argument("--" + clave.replace("_", "-"), type=int)
     args = parser.parse_args(argv)
+    ajustes = {k: getattr(args, k) for k in LIMITES if getattr(args, k) is not None}
+    manual = args.documentos is not None or args.raiz is not None
+    if manual and (args.config or args.lote or not args.salida or args.expediente is None):
+        parser.error("modo manual incompleto")
+    if not manual and (args.salida or args.anterior or ajustes):
+        parser.error("parámetros de modos distintos")
     try:
-        limites = {k: getattr(args, k) for k in
-                   ("max_entradas", "max_bytes", "max_total", "max_profundidad")}
+        if not manual:
+            from duda_razonable.cola import ejecutar
+            archivo = args.config or os.environ.get("DUDA_RAZONABLE_CONFIG")
+            if not archivo:
+                raise Seguridad("falta configuración de cola")
+            return ejecutar(Path(archivo), args.expediente)
+        limites = LIMITES | ajustes
         if any(v <= 0 for v in limites.values()):
             raise Seguridad("límites inválidos")
-        documentos = preparar(args.raiz, args.expediente, args.salida, args.anterior,
-                             documentos=args.documentos)
-        args.salida = comprobar_ruta(args.salida, nueva=True)
-        if args.anterior is not None:
-            args.anterior = comprobar_ruta(args.anterior)
-        origen = procedencia(documentos, args.expediente)
-        anterior, manifiesto_anterior = cargar_anterior(args.anterior, origen, args.expediente)
-        exp = crear_inventario(AccesoLocal(documentos, **limites), args.expediente)
-        cambios = comparar(exp, anterior)
-        estados = dict(sorted(Counter(d["estado"] for d in exp["documentos"]).items()))
-        parcial = any(k != "inventariado" for k in estados)
-        agregado = {
-            "schema_version": VERSION, "motor": MOTOR, "paquete": __version__,
-            "estado": "parcial" if parcial else "completo",
-            "archivos": len(exp["documentos"]), "estados": estados,
-            "grupos_duplicados": len(exp["duplicados"]),
-            "comparacion": anterior is not None,
-            "cambios": {k: len(v) for k, v in cambios.items()},
-        }
-        if preparar(args.raiz, args.expediente, args.salida, args.anterior,
-                    documentos=args.documentos) != documentos:
-            raise Seguridad("entrada modificada")
-        args.salida.mkdir(mode=0o700)
-        escribir(args.salida / "privado.json", exp)
-        escribir(args.salida / "cambios-privado.json", cambios)
-        escribir(args.salida / "resumen-publicable.json", agregado)
-        # Markdown agregado, sin nombres, rutas, hashes ni textos de documentos.
-        with (args.salida / "resumen.md").open("x", encoding="utf-8") as archivo:
-            archivo.write("# Inventario agregado\n\n")
-            for clave, valor in agregado.items():
-                archivo.write(f"- {clave}: {valor}\n")
-        # El manifiesto es el último archivo y acredita finalización de escrituras.
-        escribir(args.salida / "manifiesto.json", {
-            **agregado, "fecha_utc": datetime.now(timezone.utc).isoformat(),
-            "limites": limites, "escritura_finalizada": True,
-            "formato_manifiesto": FORMATO_MANIFIESTO,
-            "expediente_id": args.expediente, "procedencia_privada": origen,
-            "manifiesto_anterior_sha256": manifiesto_anterior,
-            "artefactos_sha256": {n: huella_archivo(args.salida / n) for n in ARTEFACTOS},
-        })
+        agregado = inventariar(args, limites)
     except Seguridad as error:
         # Los mensajes de Seguridad son literales internos, nunca rutas ni IDs.
         print(f"Ingesta detenida: {error}.", file=sys.stderr)
@@ -575,7 +598,7 @@ def main(argv: list[str] | None = None) -> int:
         print("Ingesta detenida: contrato, datos históricos o parámetros inválidos.", file=sys.stderr)
         return 2
     print(json.dumps(agregado, ensure_ascii=True))
-    return 1 if parcial else 0
+    return int(agregado["estado"] == "parcial")
 
 
 if __name__ == "__main__":
