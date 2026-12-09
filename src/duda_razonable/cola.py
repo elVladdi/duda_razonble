@@ -9,7 +9,7 @@
 #
 # FECHA CREACIÓN : 2026-12-09
 # ÚLTIMA REVISIÓN: 2026-12-09
-# VERSIÓN        : 0.1.0
+# VERSIÓN        : 0.1.1
 #
 # TAREA          : DEV-004
 # REQUERIMIENTOS : RF-01–06,42,51 (parcial)
@@ -24,6 +24,7 @@
 # -----------------------------------------------------------------------------
 # Fecha       Versión   Autor     Descripción
 # 2026-12-09  0.1.0     CODEX     Implementación de FUNC004-02, versión 2.
+# 2026-12-09  0.1.1     CODEX     AUD004-03: validar diario y recibo antes de modificar la cola.
 # =============================================================================
 """Trabajador secuencial de la cola. La única búsqueda de trabajo enumera Pendientes."""
 
@@ -192,33 +193,55 @@ def verificar(salida: Path, tx: dict) -> tuple[int, str]:
     return int(manifiesto["estado"] == "parcial"), digest
 
 
-def finalizar(cola: Path, base: Path, tx: dict) -> str:
-    """Reanuda únicamente el diario activo y acredita el traslado antes de retirarlo."""
-    validar_id_expediente(tx["id"])
-    if (set(tx["cuentas"]) != set(CUENTAS)
-            or any(type(v) is not int or v < 0 for v in tx["cuentas"].values())
-            or not all(re.fullmatch(r"[0-9a-f]{64}", tx[k]) for k in ("sello", "procedencia"))):
-        raise motor.Seguridad("diario incompleto")
-    if (tx["base"] != str(base) or tx["cola"] != str(cola)
+def validar_diario(tx: dict, cola: Path, base: Path) -> None:
+    """Exige los campos y tipos exactos de la fase registrada antes de usar sus valores."""
+    campos = {"fase", "cola", "base", "id", "lote", "corrida", "sello", "procedencia",
+              "cuentas", "limites"}
+    fase = tx.get("fase")
+    if fase == "trasladar":
+        campos.update(("destino", "codigo", "manifiesto"))
+    if fase not in ("inventariando", "trasladar") or set(tx) != campos:
+        raise motor.Seguridad("estructura de diario inválida")
+    if (not all(isinstance(tx[k], str) for k in
+                ("cola", "base", "id", "lote", "corrida", "sello", "procedencia"))
+            or tx["base"] != str(base) or tx["cola"] != str(cola)
             or not all(re.fullmatch(RUN, tx[k]) for k in ("lote", "corrida"))
-            or tx["fase"] not in ("inventariando", "trasladar")
+            or not all(re.fullmatch(r"[0-9a-f]{64}", tx[k]) for k in ("sello", "procedencia"))
+            or not isinstance(tx["cuentas"], dict) or set(tx["cuentas"]) != set(CUENTAS)
+            or any(type(v) is not int or v < 0 for v in tx["cuentas"].values())
+            or not isinstance(tx["limites"], dict)
             or set(tx["limites"]) != set(motor.LIMITES)
             or any(type(v) is not int or v <= 0 for v in tx["limites"].values())):
         raise motor.Seguridad("diario incompatible")
+    validar_id_expediente(tx["id"])
+    if fase == "trasladar":
+        codigo, digest = tx["codigo"], tx["manifiesto"]
+        if (type(codigo) is not int or codigo not in (0, 1, 2)
+                or tx["destino"] not in (tx["id"], tx["id"] + "-" + tx["corrida"])
+                or (codigo == 2 and digest is not None)
+                or (codigo != 2 and (not isinstance(digest, str)
+                                     or not re.fullmatch(r"[0-9a-f]{64}", digest)))):
+            raise motor.Seguridad("campos de traslado inválidos")
+
+
+def finalizar(cola: Path, base: Path, tx: dict, resultado: tuple[int, str | None] | None = None) -> str:
+    """Valida las evidencias y persiste un plan nuevo solo si el traslado es coherente."""
+    validar_diario(tx, cola, base)
     lote = ruta_segura(base / tx["lote"])
     salida = lote / tx["corrida"]
     origen = cola / "Pendientes" / tx["id"]
     diario = cola / ".transaccion.json"
-    if tx["fase"] == "inventariando":
+    recibo = lote / (tx["corrida"] + ".json")
+    con_recibo = motor.existe_marcador(recibo)
+    plan_nuevo = tx["fase"] == "inventariando"
+    if plan_nuevo:
         # Tras una caída solo una salida completa permite inferir el paso siguiente.
-        codigo, digest = verificar(salida, tx)
+        if con_recibo or not motor.existe_marcador(origen):
+            raise motor.Seguridad("estado anterior al traslado contradictorio")
+        codigo, digest = verificar(salida, tx) if resultado is None else resultado
         planificar(cola, tx, codigo, digest)
     codigo = tx["codigo"]
-    if type(codigo) is not int or codigo not in (0, 1, 2):
-        raise motor.Seguridad("código de traslado inválido")
     if codigo == 2:
-        if tx["manifiesto"] is not None:
-            raise motor.Seguridad("resultado de error contradictorio")
         try:
             verificar(salida, tx)
         except (ValueError, KeyError, TypeError, FileNotFoundError, RecursionError):
@@ -228,8 +251,6 @@ def finalizar(cola: Path, base: Path, tx: dict) -> str:
     if codigo != 2 and verificar(salida, tx) != (codigo, tx["manifiesto"]):
         raise motor.Seguridad("corrida alterada")
     estado = "Procesados" if codigo != 2 else "Errores"
-    if tx["destino"] not in (tx["id"], tx["id"] + "-" + tx["corrida"]):
-        raise motor.Seguridad("destino de diario inválido")
     destino = ruta_segura(cola / estado / tx["destino"], True)
     presente = motor.existe_marcador(origen)
     if presente == motor.existe_marcador(destino):
@@ -238,16 +259,20 @@ def finalizar(cola: Path, base: Path, tx: dict) -> str:
     if (sello(copia, tx["limites"], cola.stat().st_dev) != tx["sello"]
             or (presente and motor.procedencia(origen, tx["id"]) != tx["procedencia"])):
         raise motor.Seguridad("identidad de copia distinta")
-    if presente:
-        trasladar(origen, destino)
     clave = ("procesados_0", "procesados_1", "errores")[codigo]
-    recibo = lote / (tx["corrida"] + ".json")
     registro = dict(id=tx["id"], origen=str(origen), destino=str(destino), salida=str(salida),
                     codigo=codigo, procedencia=tx["procedencia"], manifiesto=tx["manifiesto"])
-    if motor.existe_marcador(recibo):
-        if leer(recibo) != registro:
+    if con_recibo:
+        if presente:
+            raise motor.Seguridad("recibo anterior al traslado")
+        existente = leer(recibo)
+        if type(existente.get("codigo")) is not int or existente != registro:
             raise motor.Seguridad("recibo contradictorio")
-    else:
+    if plan_nuevo:
+        guardar(diario, tx)
+    if presente:
+        trasladar(origen, destino)
+    if not con_recibo:
         guardar(recibo, registro)
     cuentas = tx["cuentas"].copy()
     cuentas[clave] += 1
@@ -257,7 +282,7 @@ def finalizar(cola: Path, base: Path, tx: dict) -> str:
 
 
 def planificar(cola: Path, tx: dict, codigo: int, digest: str | None) -> None:
-    """Fija un único destino antes del renombre para resolver caídas posteriores."""
+    """Propone un destino en memoria; finalizar persiste el plan tras el cotejo."""
     padre = cola / ("Errores" if codigo == 2 else "Procesados")
     destino = tx["id"]
     if motor.existe_marcador(padre / destino):
@@ -267,7 +292,6 @@ def planificar(cola: Path, tx: dict, codigo: int, digest: str | None) -> None:
     if motor.existe_marcador(padre / destino):
         raise motor.Seguridad("colisión de destino")
     tx.update(fase="trasladar", destino=destino, codigo=codigo, manifiesto=digest)
-    guardar(cola / ".transaccion.json", tx)
 
 
 def ejecutar(config: Path, selector: str | None) -> int:
@@ -280,13 +304,14 @@ def ejecutar(config: Path, selector: str | None) -> int:
         validar_id_expediente(selector)
     with trabajador(cola):
         if motor.existe_marcador(diario):
-            tx = leer(diario)
             try:
+                tx = leer(diario)
                 finalizar(cola, base, tx)
                 previo = base / tx["lote"] / "resumen.json"
                 guardar(previo, leer(previo) | {"estado": "interrumpido; transacción resuelta"})
-            except (KeyError, TypeError, ValueError, OSError, RecursionError) as error:
-                raise motor.Seguridad("recuperación bloqueada; intervención requerida") from error
+            except (KeyError, TypeError, ValueError, OSError, RecursionError):
+                print("Ingesta detenida: recuperación bloqueada; intervención requerida.", file=sys.stderr)
+                return 2
         casos = ([pendientes / selector] if selector else
                  sorted(pendientes.iterdir(), key=lambda p: p.name))
         cuentas["capturados"] = len(casos)
@@ -326,8 +351,7 @@ def ejecutar(config: Path, selector: str | None) -> int:
                         codigo, digest = verificar(salida, tx)
                     except (ValueError, TypeError, KeyError, FileNotFoundError, RecursionError):
                         codigo, digest = 2, None
-                planificar(cola, tx, codigo, digest)
-                cuentas[finalizar(cola, base, tx)] += 1
+                cuentas[finalizar(cola, base, tx, (codigo, digest))] += 1
                 print("Casos trasladados:", sum(cuentas[k] for k in ("procesados_0", "procesados_1", "errores")))
         except (ValueError, OSError):
             guardar(lote / "resumen.json", dict(estado="detenido", **cuentas))

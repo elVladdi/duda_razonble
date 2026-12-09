@@ -9,7 +9,7 @@
 #
 # FECHA CREACIÓN : 2026-12-09
 # ÚLTIMA REVISIÓN: 2026-12-09
-# VERSIÓN        : 0.1.0
+# VERSIÓN        : 0.1.1
 #
 # TAREA          : DEV-004
 # REQUERIMIENTOS : RF-01–06,42,51 (parcial)
@@ -24,6 +24,7 @@
 # -----------------------------------------------------------------------------
 # Fecha       Versión   Autor     Descripción
 # 2026-12-09  0.1.0     CODEX     Implementación de FUNC004-02, versión 2.
+# 2026-12-09  0.1.1     CODEX     AUD004-03: regresiones de diario, recibos y preservación de evidencias.
 # =============================================================================
 """Pruebas del trabajador con copias temporales y el motor instalado."""
 
@@ -209,6 +210,95 @@ def test_caida(entorno, monkeypatch, punto):
     assert ingesta.main(["--config", str(config)]) == (2 if bloqueada else 0)
     assert (raiz / ".transaccion.json").exists() == bloqueada
     assert len(list(base.glob("*/*/manifiesto.json"))) == int(punto != "antes")
+
+
+@pytest.fixture
+def traslado_activo(entorno, monkeypatch):
+    """Interrumpe el motor real después de persistir el plan y antes de mover la copia."""
+    raiz, base, config = entorno
+    depositar(raiz)
+
+    def interrumpir(origen, destino):
+        """Conserva la copia en Pendientes y el plan registrado."""
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as m:
+        m.setattr(cola, "trasladar", interrumpir)
+        with pytest.raises(KeyboardInterrupt):
+            cola.ejecutar(config, None)
+    diario = raiz / ".transaccion.json"
+    return raiz, base, config, diario, cola.leer(diario)
+
+
+def exigir_bloqueo_intacto(config: Path, carpeta: Path) -> None:
+    """Contrasta nombres, bytes y marcas de escritura tras el fallo por módulo."""
+    def instantanea() -> dict:
+        """Incluye las carpetas y permite identificar reescrituras del diario o del recibo."""
+        return {p.relative_to(carpeta): (p.read_bytes(), p.stat().st_mtime_ns)
+                if p.is_file() else None for p in carpeta.rglob("*")}
+
+    antes = instantanea()
+    proceso = subprocess.run([sys.executable, "-X", "utf8", "-m", "duda_razonable.ingesta",
+                              "--config", config], capture_output=True, encoding="utf-8")
+    assert proceso.returncode == 2
+    assert proceso.stdout == ""
+    assert proceso.stderr.strip() == "Ingesta detenida: recuperación bloqueada; intervención requerida."
+    assert instantanea() == antes
+
+
+@pytest.mark.parametrize(("campo", "valor"), [
+    ("cuentas", list(cola.CUENTAS)), ("limites", list(ingesta.LIMITES)),
+    ("codigo", False), ("manifiesto", 7), ("destino", "../ajeno"),
+    ("procedencia", []), ("fase", "otra"), ("sello", None),
+    ("fase", "inventariando"), ("adicional", 1),
+])
+def test_diario_malformado(traslado_activo, campo, valor):
+    """Bloquea campos de tipo, contenido o fase incorrectos y claves ausentes o sobrantes."""
+    raiz, _, config, diario, tx = traslado_activo
+    if valor is None:
+        del tx[campo]
+    else:
+        tx[campo] = valor
+    cola.guardar(diario, tx)
+    exigir_bloqueo_intacto(config, raiz.parent)
+
+
+@pytest.mark.parametrize(("fase", "movido", "alteracion"), [
+    ("inventariando", False, None), ("inventariando", False, "id"),
+    ("trasladar", False, None), ("trasladar", False, "id"),
+    ("trasladar", True, "id"), ("trasladar", True, "tipo"),
+    ("trasladar", True, None),
+])
+def test_recibo_recuperacion(traslado_activo, fase, movido, alteracion):
+    """Solo admite el recibo íntegro de una copia ya trasladada al destino exacto."""
+    raiz, base, config, diario, tx = traslado_activo
+    origen = raiz / "Pendientes" / tx["id"]
+    destino = raiz / "Procesados" / tx["destino"]
+    lote = base / tx["lote"]
+    salida = lote / tx["corrida"]
+    recibo = lote / (tx["corrida"] + ".json")
+    registro = dict(id=tx["id"], origen=str(origen), destino=str(destino), salida=str(salida),
+                    codigo=tx["codigo"], procedencia=tx["procedencia"], manifiesto=tx["manifiesto"])
+    if fase == "inventariando":
+        for clave in ("codigo", "destino", "manifiesto"):
+            del tx[clave]
+        cola.guardar(diario, tx | {"fase": fase})
+    if movido:
+        cola.trasladar(origen, destino)
+    if alteracion == "id":
+        registro["id"] = "Otro"
+    elif alteracion == "tipo":
+        registro["codigo"] = False  # JSON distingue false de 0.
+    cola.guardar(recibo, registro)
+    if not movido or alteracion:
+        exigir_bloqueo_intacto(config, raiz.parent)
+    else:
+        antes = recibo.stat().st_mtime_ns
+        assert ingesta.main(["--config", str(config)]) == 0
+        assert not diario.exists() and not origen.exists() and destino.is_dir()
+        assert cola.leer(recibo) == registro and recibo.stat().st_mtime_ns == antes
+        assert cola.leer(lote / "resumen.json")["procesados_0"] == 1
+        assert len(list(base.glob("*/*/manifiesto.json"))) == 1
 
 
 def test_bloqueo_traslado_y_llegada(entorno, monkeypatch):
