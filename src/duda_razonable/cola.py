@@ -5,11 +5,11 @@
 # OBJETIVO       : Orquestar captura, verificación y traslado recuperable.
 #
 # AUTOR          : Vladmir Molleapasa
-# DESARROLLO     : CODEX
+# DESARROLLO     : CHATGPT
 #
 # FECHA CREACIÓN : 2026-12-09
 # ÚLTIMA REVISIÓN: 2026-12-09
-# VERSIÓN        : 0.1.1
+# VERSIÓN        : 0.1.2
 #
 # TAREA          : DEV-004
 # REQUERIMIENTOS : RF-01–06,42,51 (parcial)
@@ -25,6 +25,7 @@
 # Fecha       Versión   Autor     Descripción
 # 2026-12-09  0.1.0     CODEX     Implementación de FUNC004-02, versión 2.
 # 2026-12-09  0.1.1     CODEX     AUD004-03: validar diario y recibo antes de modificar la cola.
+# 2026-12-09  0.1.2     CHATGPT   FUNC004-03: separar nombre de carpeta e identificador interno.
 # =============================================================================
 """Trabajador secuencial de la cola. La única búsqueda de trabajo enumera Pendientes."""
 
@@ -38,7 +39,7 @@ import stat
 import sys
 from contextlib import contextmanager
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from uuid import uuid4
 
 from duda_razonable import ingesta as motor
@@ -47,6 +48,39 @@ from duda_razonable.contratos import validar_id_expediente
 RUN = r"\d{8}T\d{6}Z-[0-9a-f]{32}"
 ESTADOS = ("Pendientes", "Procesados", "Errores")
 CUENTAS = ("capturados", "procesados_0", "procesados_1", "errores", "intervencion")
+ID_DERIVADO = r"CARPETA-[0-9a-f]{64}"
+
+
+def validar_nombre(nombre: object) -> None:
+    """Exige un componente de carpeta seguro, no un ID lógico ni una ruta."""
+    if (not isinstance(nombre, str) or not nombre or nombre in (".", "..")
+            or nombre.endswith((".", " "))
+            or any(ord(ch) < 32 or ch in '<>:"/\\|?*' for ch in nombre)
+            or PureWindowsPath(nombre).is_reserved()):
+        raise motor.Seguridad("nombre de carpeta inválido")
+
+
+def id_carpeta(nombre: str) -> str:
+    """Conserva IDs válidos; deriva los demás sin normalizar ni divulgar el nombre."""
+    validar_nombre(nombre)
+    try:
+        validar_id_expediente(nombre)
+    except ValueError:
+        pass
+    else:
+        if not re.fullmatch(ID_DERIVADO, nombre, re.IGNORECASE):
+            return nombre
+    return "CARPETA-" + hashlib.sha256(nombre.encode("utf-8")).hexdigest()
+
+
+def nombre_origen(tx: dict) -> str:
+    """Recupera el nombre original, también en diarios anteriores sin ese campo."""
+    return tx.get("nombre", tx["id"])
+
+
+def destino_alterno(tx: dict) -> str:
+    """Usa el ID acotado y la corrida para no desbordar un nombre largo."""
+    return tx["id"] + "-" + tx["corrida"]
 
 
 def turno() -> str:
@@ -198,6 +232,8 @@ def validar_diario(tx: dict, cola: Path, base: Path) -> None:
     campos = {"fase", "cola", "base", "id", "lote", "corrida", "sello", "procedencia",
               "cuentas", "limites"}
     fase = tx.get("fase")
+    if "nombre" in tx:
+        campos.add("nombre")
     if fase == "trasladar":
         campos.update(("destino", "codigo", "manifiesto"))
     if fase not in ("inventariando", "trasladar") or set(tx) != campos:
@@ -214,10 +250,14 @@ def validar_diario(tx: dict, cola: Path, base: Path) -> None:
             or any(type(v) is not int or v <= 0 for v in tx["limites"].values())):
         raise motor.Seguridad("diario incompatible")
     validar_id_expediente(tx["id"])
+    if "nombre" in tx:
+        validar_nombre(tx["nombre"])
+        if id_carpeta(tx["nombre"]) != tx["id"]:
+            raise motor.Seguridad("nombre e identificador incompatibles")
     if fase == "trasladar":
         codigo, digest = tx["codigo"], tx["manifiesto"]
         if (type(codigo) is not int or codigo not in (0, 1, 2)
-                or tx["destino"] not in (tx["id"], tx["id"] + "-" + tx["corrida"])
+                or tx["destino"] not in (nombre_origen(tx), destino_alterno(tx))
                 or (codigo == 2 and digest is not None)
                 or (codigo != 2 and (not isinstance(digest, str)
                                      or not re.fullmatch(r"[0-9a-f]{64}", digest)))):
@@ -229,7 +269,7 @@ def finalizar(cola: Path, base: Path, tx: dict, resultado: tuple[int, str | None
     validar_diario(tx, cola, base)
     lote = ruta_segura(base / tx["lote"])
     salida = lote / tx["corrida"]
-    origen = cola / "Pendientes" / tx["id"]
+    origen = cola / "Pendientes" / nombre_origen(tx)
     diario = cola / ".transaccion.json"
     recibo = lote / (tx["corrida"] + ".json")
     con_recibo = motor.existe_marcador(recibo)
@@ -284,10 +324,10 @@ def finalizar(cola: Path, base: Path, tx: dict, resultado: tuple[int, str | None
 def planificar(cola: Path, tx: dict, codigo: int, digest: str | None) -> None:
     """Propone un destino en memoria; finalizar persiste el plan tras el cotejo."""
     padre = cola / ("Errores" if codigo == 2 else "Procesados")
-    destino = tx["id"]
+    destino = nombre_origen(tx)
     if motor.existe_marcador(padre / destino):
         ruta_segura(padre / destino)
-        destino += "-" + tx["corrida"]
+        destino = destino_alterno(tx)
     ruta_segura(padre / destino, True)
     if motor.existe_marcador(padre / destino):
         raise motor.Seguridad("colisión de destino")
@@ -301,7 +341,7 @@ def ejecutar(config: Path, selector: str | None) -> int:
     diario = cola / ".transaccion.json"
     cuentas = dict.fromkeys(CUENTAS, 0)
     if selector is not None:
-        validar_id_expediente(selector)
+        validar_nombre(selector)
     with trabajador(cola):
         if motor.existe_marcador(diario):
             try:
@@ -312,7 +352,7 @@ def ejecutar(config: Path, selector: str | None) -> int:
             except (KeyError, TypeError, ValueError, OSError, RecursionError):
                 print("Ingesta detenida: recuperación bloqueada; intervención requerida.", file=sys.stderr)
                 return 2
-        casos = ([pendientes / selector] if selector else
+        casos = ([pendientes / selector] if selector is not None else
                  sorted(pendientes.iterdir(), key=lambda p: p.name))
         cuentas["capturados"] = len(casos)
         lote = base / turno()
@@ -323,7 +363,7 @@ def ejecutar(config: Path, selector: str | None) -> int:
                 corrida = turno()
                 salida = lote / corrida
                 try:
-                    validar_id_expediente(caso.name)
+                    expediente = id_carpeta(caso.name)
                     if ruta_segura(caso).name != caso.name:
                         raise motor.Seguridad("nombre no canónico")
                     marca = sello(caso, limites, cola.stat().st_dev)
@@ -332,15 +372,15 @@ def ejecutar(config: Path, selector: str | None) -> int:
                     guardar(lote / (corrida + ".json"), dict(id=caso.name, causa="entrada no verificable"))
                     continue
                 tx = dict(fase="inventariando", cola=str(cola), base=str(base), lote=lote.name,
-                          corrida=corrida, id=caso.name, sello=marca, limites=limites,
-                          procedencia=motor.procedencia(caso, caso.name), cuentas=cuentas.copy())
+                          corrida=corrida, id=expediente, nombre=caso.name, sello=marca, limites=limites,
+                          procedencia=motor.procedencia(caso, expediente), cuentas=cuentas.copy())
                 guardar(diario, tx)
-                args = argparse.Namespace(documentos=caso, expediente=caso.name, raiz=None,
+                args = argparse.Namespace(documentos=caso, expediente=expediente, raiz=None,
                                           anterior=None, salida=salida)
                 try:
                     motor.inventariar(args, limites)
                 except motor.Seguridad:
-                    guardar(lote / (corrida + ".json"), dict(id=caso.name, causa="seguridad del inventario"))
+                    guardar(lote / (corrida + ".json"), dict(id=expediente, nombre=caso.name, causa="seguridad del inventario"))
                     cuentas["intervencion"] += 1
                     diario.unlink()
                     continue

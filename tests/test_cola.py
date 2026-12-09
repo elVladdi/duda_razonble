@@ -5,11 +5,11 @@
 # OBJETIVO       : Verificar aislamiento, traslados y recuperación de caídas.
 #
 # AUTOR          : Vladmir Molleapasa
-# DESARROLLO     : CODEX
+# DESARROLLO     : CHATGPT
 #
 # FECHA CREACIÓN : 2026-12-09
 # ÚLTIMA REVISIÓN: 2026-12-09
-# VERSIÓN        : 0.1.1
+# VERSIÓN        : 0.1.2
 #
 # TAREA          : DEV-004
 # REQUERIMIENTOS : RF-01–06,42,51 (parcial)
@@ -25,6 +25,7 @@
 # Fecha       Versión   Autor     Descripción
 # 2026-12-09  0.1.0     CODEX     Implementación de FUNC004-02, versión 2.
 # 2026-12-09  0.1.1     CODEX     AUD004-03: regresiones de diario, recibos y preservación de evidencias.
+# 2026-12-09  0.1.2     CHATGPT   FUNC004-03: nombres libres seguros, colisiones y recuperación.
 # =============================================================================
 """Pruebas del trabajador con copias temporales y el motor instalado."""
 
@@ -122,7 +123,7 @@ def test_aislados(entorno, monkeypatch):
         depositar(raiz, nombre)
     (raiz / "Pendientes/B/nivel/otro.bin").touch()
     (raiz / "Pendientes/archivo").touch()
-    (raiz / "Pendientes/no valido").mkdir()
+    (depositar(raiz, "NoValido") / ".hg").mkdir()
     (depositar(raiz, "Repo") / ".git").mkdir()
     real = ingesta.inventariar
 
@@ -367,3 +368,93 @@ def test_destino_inseguro(entorno, monkeypatch):
     monkeypatch.setattr(os.path, "ismount", lambda p: p == raiz / "Errores" or original(p))
     assert ingesta.main(["--config", str(config)]) == 2
     assert caso.exists() and not (raiz / ".trabajador.lock").exists()
+
+
+def test_nombres_de_carpetas(entorno, capsys):
+    """Admite espacios y tildes, conserva nombres, IDs existentes y reingresos."""
+    raiz, base, config = entorno
+    nombres = ("Caso A", "Caso_A", "Caso Á", "Caso.A", "L" * 140)
+    for nombre in nombres:
+        depositar(raiz, nombre)
+    # El selector recibe el nombre literal de la carpeta, no el hash interno.
+    assert ingesta.main(["--config", str(config), "--expediente", "Caso A"]) == 0
+    assert (raiz / "Procesados" / "Caso A").is_dir()
+    assert cola.ejecutar(config, None) == 0
+    ids = {cola.id_carpeta(n) for n in nombres}
+    assert len(ids) == len(nombres) and cola.id_carpeta("Caso_A") == "Caso_A"
+    assert cola.id_carpeta(cola.id_carpeta("Caso A")) != cola.id_carpeta("Caso A")
+    for nombre in nombres:
+        assert (raiz / "Procesados" / nombre / "nivel/nota.txt").read_bytes() == b"contenido de prueba"
+    recibos = [cola.leer(p) for p in base.glob("*/*.json") if p.name != "resumen.json"]
+    assert {r["id"] for r in recibos} == ids
+    assert {Path(r["origen"]).name for r in recibos} == set(nombres)
+    for nombre in ("Caso A", "L" * 140):
+        depositar(raiz, nombre)
+    assert cola.ejecutar(config, None) == 0
+    for nombre in ("Caso A", "L" * 140):
+        assert len(list((raiz / "Procesados").glob(cola.id_carpeta(nombre) + "-*"))) == 1
+        assert (raiz / "Procesados" / nombre).is_dir()
+    assert not list((raiz / "Pendientes").iterdir())
+    salida = capsys.readouterr().out
+    assert not any(n in salida for n in nombres)
+
+
+@pytest.mark.parametrize("nombre", ["../fuera", "a/b", r"a\b", "C:ajeno", ".", "CON", "a."])
+def test_selector_nombre_inseguro(entorno, nombre):
+    """Impide interpretar un selector como ruta, alias o dispositivo."""
+    raiz, _, config = entorno
+    copia = depositar(raiz)
+    assert ingesta.main(["--config", str(config), "--expediente", nombre]) == 2
+    assert copia.is_dir() and not (raiz / ".transaccion.json").exists()
+
+
+@pytest.mark.parametrize("punto", ["salida", "renombre"])
+def test_recuperar_nombre_original(entorno, monkeypatch, punto):
+    """Recupera la carpeta con nombre libre antes o después del renombre."""
+    raiz, base, config = entorno
+    nombre = "Expediente Á 01"
+    copia = depositar(raiz, nombre)
+    motor, mover = ingesta.inventariar, cola.trasladar
+
+    def tras_salida(args, limites):
+        """Interrumpe con inventario válido y diario en fase inventariando."""
+        motor(args, limites)
+        raise KeyboardInterrupt
+
+    def tras_renombre(origen, destino):
+        """Interrumpe después de mover la copia sin publicar recibo."""
+        mover(origen, destino)
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as m:
+        if punto == "salida":
+            m.setattr(ingesta, "inventariar", tras_salida)
+        else:
+            m.setattr(cola, "trasladar", tras_renombre)
+        with pytest.raises(KeyboardInterrupt):
+            cola.ejecutar(config, None)
+    diario = raiz / ".transaccion.json"
+    tx = cola.leer(diario)
+    assert tx["nombre"] == nombre and tx["id"] == cola.id_carpeta(nombre)
+    assert ingesta.main(["--config", str(config)]) == 0
+    assert not copia.exists() and not diario.exists()
+    assert (raiz / "Procesados" / nombre / "nivel/nota.txt").is_file()
+    assert len(list(base.glob("*/*/manifiesto.json"))) == 1
+
+
+@pytest.mark.parametrize("nombre", ["../Otro", "Otra carpeta", ["Ejemplo"]])
+def test_diario_nombre_incompatible(traslado_activo, nombre):
+    """Rechaza nombres inválidos o que no corresponden al ID antes del traslado."""
+    raiz, _, config, diario, tx = traslado_activo
+    cola.guardar(diario, tx | {"nombre": nombre})
+    exigir_bloqueo_intacto(config, raiz.parent)
+
+
+def test_diario_anterior_sin_nombre(traslado_activo):
+    """Recupera un diario anterior que usaba el ID como nombre de carpeta."""
+    raiz, _, config, diario, tx = traslado_activo
+    del tx["nombre"]
+    cola.guardar(diario, tx)
+    assert ingesta.main(["--config", str(config)]) == 0
+    assert (raiz / "Procesados/Ejemplo/nivel/nota.txt").is_file()
+    assert not diario.exists()
