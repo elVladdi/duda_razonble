@@ -5,13 +5,13 @@
 # OBJETIVO       : Instalar y comprobar el entorno con fuentes oficiales o un bundle verificado.
 #
 # AUTOR          : Vladmir Molleapasa
-# DESARROLLO     : CODEX
+# DESARROLLO     : CHATGPT
 #
 # FECHA CREACIÓN : 2026-12-07
-# ÚLTIMA REVISIÓN: 2026-12-07
-# VERSIÓN        : 0.1.0
+# ÚLTIMA REVISIÓN: 2026-12-09
+# VERSIÓN        : 0.1.1
 #
-# TAREA          : DEV-001A
+# TAREA          : DEV-005
 # REQUERIMIENTOS : No aplica
 # EXPERIMENTO    : No aplica
 #
@@ -24,6 +24,7 @@
 # -----------------------------------------------------------------------------
 # Fecha       Versión   Autor     Descripción
 # 2026-12-07  0.1.0     CODEX     Instalación local y restauración offline con verificación previa.
+# 2026-12-09  0.1.1     CHATGPT   Instalar extra lectura tanto en local como en restauración offline.
 # =============================================================================
 <#
 .SYNOPSIS
@@ -131,7 +132,7 @@ try {
     Ejecutar $uv @('--version')
     Ejecutar $python @('--version')
     if ($Modo -eq 'Local') {
-        Ejecutar $uv @('sync','--no-config','--locked','--python',$python)
+        Ejecutar $uv @('sync','--no-config','--locked','--extra','lectura','--python',$python)
     } else {
         $env:UV_OFFLINE = 'true'
         $env:UV_NO_INDEX = 'true'
@@ -139,7 +140,7 @@ try {
         $opciones = @('--no-config','--offline','--no-python-downloads')
         $ruedas = @('--no-index','--find-links',$Bundle)
         $requisitos = Join-Path $Destino 'requisitos.txt'
-        Ejecutar $uv (@('export','--locked','--no-emit-project','--format','requirements-txt','--output-file',$requisitos,'--quiet','--python',$python) + $opciones)
+        Ejecutar $uv (@('export','--locked','--extra','lectura','--no-emit-project','--format','requirements-txt','--output-file',$requisitos,'--quiet','--python',$python) + $opciones)
         Ejecutar $uv (@('venv','--python',$python,$env:UV_PROJECT_ENVIRONMENT) + $opciones)
         Ejecutar $uv (@('pip','sync','--python',$venv,'--require-hashes','--only-binary',':all:',$requisitos) + $ruedas + $opciones)
         Ejecutar $uv (@('pip','install','--python',$venv,'--no-deps','.') + $ruedas + $opciones)
