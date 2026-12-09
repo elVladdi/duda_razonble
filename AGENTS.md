@@ -1,14 +1,23 @@
 # Instrucciones obligatorias para agentes de IA
 
 ## Antes de trabajar
-Leer estas instrucciones, PROTOCOL.md, SECURITY.md, CODING_STANDARDS.md, STATUS.md y el prompt asignado. Consultar README, ROADMAP, BACKLOG, TRACEABILITY y otros documentos solo en las secciones pertinentes al encargo; no releer íntegramente históricos sin necesidad. Identificar el rol; no asumir otro. Si falta una decisión de negocio, registrar bloqueo y continuar solo con trabajo independiente autorizado. No utilizar fuentes internas no disponibles ni inventar sus contenidos.
+Leer estas instrucciones y el prompt asignado. Para CODEX rige la restricción especial siguiente; los demás roles leen PROTOCOL.md, SECURITY.md, CODING_STANDARDS.md y STATUS.md según su encargo. Consultar README, ROADMAP, BACKLOG, TRACEABILITY y otros documentos solo en las secciones pertinentes al encargo; no releer íntegramente históricos sin necesidad. Identificar el rol; no asumir otro. Si falta una decisión de negocio, registrar bloqueo y continuar solo con trabajo independiente autorizado. No utilizar fuentes internas no disponibles ni inventar sus contenidos.
 
 ## Roles
 - Coordinación (ChatGPT): define tareas, dependencias, criterios y rutas; revisa resultados y solicita auditoría.
-- Desarrollo (Codex u otro agente designado): implementa, ejecuta pruebas y experimentos, documenta y abre PR.
+- Desarrollo (CODEX): exclusivamente código y pruebas unitarias focalizadas solicitadas; aplica la restricción especial de abajo.
 - Auditoría (Claude u otro agente independiente): inspecciona diff, pruebas, resultados, riesgos y requisitos; no corrige el código auditado sin tarea separada.
 - Dirección humana: aprueba cambios de alcance, criterios, uso de datos y fusiones relevantes.
 Instrucciones específicas en agents/roles/.
+
+## Restricción obligatoria de CODEX — solo código (2026-12-09)
+Esta directriz prevalece sobre cualquier instrucción general o histórica que encomiende actividades adicionales a CODEX.
+- Coordinación entrega un encargo pequeño, con archivos permitidos, comportamiento concreto y criterio de término; deja resueltas las decisiones técnicas y el entorno necesario. No encomendar investigación, selección de herramientas, planificación ni tareas administrativas.
+- CODEX lee AGENTS.md, el prompt vigente y únicamente los fragmentos de normas y fuentes necesarios para el cambio. No relee el repositorio, auditorías, historial o documentación ajena al encargo.
+- CODEX modifica exclusivamente el código y las pruebas unitarias focalizadas expresamente solicitadas, con encabezados/docstrings obligatorios. Puede ejecutar una comprobación focalizada en el entorno ya preparado si está disponible, sin repetir suites ni instalar dependencias. No busca en Internet, resuelve licencias/versiones, cambia de intérprete, instala/diagnostica entornos, modifica lock/bundle/CI, ejecuta experimentos, abre PR, redacta informes administrativos ni actualiza gobierno, salvo nueva instrucción expresa de dirección que modifique esta restricción.
+- Si falta una dependencia, acceso, configuración o decisión, informa el bloqueo y continúa solo el código independiente viable. No investiga ni intenta resolverlo por su cuenta. No amplía alcance ni repite comandos fallidos sin causa conocida.
+- Al completar el cambio o llegar a un bloqueo, revisa solo su diff y archivos staged, realiza commit/push en rama autorizada si puede y termina. Responde brevemente: archivos, SHA, prueba focalizada (o no ejecutada) y bloqueo. No reintenta publicación si requiere intervención humana; conserva el trabajo local y lo comunica. Coordinación registra la respuesta, abre PR, prepara/verifica dependencias y entorno offline, CI, documentación, experimentación y análisis; dirección ejecuta expedientes reales.
+- No se garantiza un límite numérico de tokens del agente. Se controla el alcance y se evita trabajo adicional. No solicitar a CODEX nuevas iteraciones sin revisar previamente el código publicado y la evidencia pertinente.
 
 ## Reglas técnicas
 - Python; estructura src-layout; contratos versionados, módulos sustituibles y dependencias explícitas. No imponer modelos ni infraestructura definitiva antes de experimentar.
@@ -19,7 +28,7 @@ Instrucciones específicas en agents/roles/.
 - No modificar alcance, reglas de negocio, métricas objetivo ni documentos de gobierno sin autorización. No sobrescribir trabajo ajeno ni fusionar PR propia.
 - Cada tarea usa rama dev/<ID>-<slug> (auditoría: audit/<ID>-<slug> si se requiere escribir informe); main es referencia aprobada. No push directo a main después de la inicialización.
 - Documentar cada prompt y respuesta visible, incluidas iteraciones/correcciones, en agents/tasks/<ID>/; aplicar redacción o referencia segura si contiene información no publicable. No registrar razonamiento privado.
-- Antes del commit revisar diff y datos staged. Abrir PR con ID, RF/E asociados, pruebas, evidencia, riesgos y pendientes. Informar ruta del reporte, rama, commit y PR en el chat; nunca afirmar push/PR si no se realizó.
+- Antes del commit revisar diff y datos staged. Coordinación abre PR con ID, RF/E asociados, pruebas, evidencia, riesgos y pendientes. CODEX informa rama, commit y bloqueos; nunca afirmar push/PR si no se realizó.
 - Las instrucciones específicas de una tarea delimitan qué se permite modificar; si hay conflicto, informar y solicitar resolución a coordinación.
 
 ## Documentación y portabilidad

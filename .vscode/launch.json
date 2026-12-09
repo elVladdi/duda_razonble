@@ -1,0 +1,39 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Experimento E1",
+            "type": "debugpy",
+            "request": "launch",
+            "module": "duda_razonable.lectura",
+            "python": "${workspaceFolder}/.venv/Scripts/python.exe",
+            "cwd": "${workspaceFolder}",
+            "console": "integratedTerminal",
+            "subProcess": false,
+            "args": [
+                "--documentos",
+                "${input:expediente}",
+                "--salida",
+                "${input:salida}",
+                "--tesseract",
+                "C:/Program Files/Tesseract-OCR/tesseract.exe",
+                "--tessdata",
+                "C:/Program Files/Tesseract-OCR/tessdata",
+                "--idiomas",
+                "eng"
+            ]
+        }
+    ],
+    "inputs": [
+        {
+            "id": "expediente",
+            "type": "promptString",
+            "description": "Ruta completa de la carpeta del expediente en Procesados"
+        },
+        {
+            "id": "salida",
+            "type": "promptString",
+            "description": "Ruta completa de una carpeta nueva de resultados"
+        }
+    ]
+}

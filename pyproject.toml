@@ -2,29 +2,30 @@
 # PROYECTO       : Evaluación Documental en Duda Razonable
 # ARCHIVO        : pyproject.toml
 # COMPONENTE     : Construcción y herramientas de desarrollo
-# OBJETIVO       : Declarar metadatos, dependencias y configuración de pytest y Ruff.
+# OBJETIVO       : Declarar metadatos, extra de lectura E1 y configuración de pytest y Ruff.
 #
 # AUTOR          : Vladmir Molleapasa
 # DESARROLLO     : CODEX
 #
 # FECHA CREACIÓN : 2026-12-07
-# ÚLTIMA REVISIÓN: 2026-12-07
-# VERSIÓN        : 0.1.1
+# ÚLTIMA REVISIÓN: 2026-12-09
+# VERSIÓN        : 0.2.0
 #
-# TAREA          : DEV-001
-# REQUERIMIENTOS : No aplica
-# EXPERIMENTO    : No aplica
+# TAREA          : DEV-005
+# REQUERIMIENTOS : RF-06,09–11 (parcial)
+# EXPERIMENTO    : E1
 #
 # ENTRADAS       : Configuración consumida por uv, el constructor, pytest y Ruff.
 # SALIDAS        : Paquete instalable y parámetros de prueba y lint.
-# DEPENDENCIAS   : Python 3.11, uv_build 0.13.13 y herramientas del grupo dev.
-# RESTRICCIONES  : Conservar los campos TOML y las versiones de la entrega original.
+# DEPENDENCIAS   : Python 3.11, uv_build 0.13.13, grupo dev y bibliotecas del extra lectura.
+# RESTRICCIONES  : El grupo lectura requiere instalación previa en el entorno autorizado.
 #
 # HISTORIAL DE MODIFICACIONES
 # -----------------------------------------------------------------------------
 # Fecha       Versión   Autor     Descripción
 # 2026-12-07  0.1.0     CODEX     Declaración inicial del paquete, su constructor y las herramientas.
 # 2026-12-07  0.1.1     CODEX     Adición del encabezado oficial mediante comentarios TOML.
+# 2026-12-09  0.2.0     CODEX     Fijación del extra de lectura PDF e imágenes para E1.
 # =============================================================================
 [build-system]
 requires = ["uv_build==0.13.13"]
@@ -36,6 +37,9 @@ version = "0.1.0"
 description = "Paquete base del proyecto Evaluación Documental en Duda Razonable"
 requires-python = ">=3.11,<3.12"
 dependencies = []
+
+[project.optional-dependencies]
+lectura = ["pdfplumber==0.11.11", "pypdfium2==5.15.2", "Pillow==13.0.0"]
 
 [dependency-groups]
 dev = ["pytest", "ruff"]
