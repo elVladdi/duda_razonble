@@ -9,7 +9,7 @@
 #
 # FECHA CREACIÓN : 2026-12-09
 # ÚLTIMA REVISIÓN: 2026-12-09
-# VERSIÓN        : 0.1.2
+# VERSIÓN        : 0.1.3
 #
 # TAREA          : DEV-004
 # REQUERIMIENTOS : RF-01–06,42,51 (parcial)
@@ -26,6 +26,7 @@
 # 2026-12-09  0.1.0     CODEX     Implementación de FUNC004-02, versión 2.
 # 2026-12-09  0.1.1     CODEX     AUD004-03: regresiones de diario, recibos y preservación de evidencias.
 # 2026-12-09  0.1.2     CHATGPT   FUNC004-03: nombres libres seguros, colisiones y recuperación.
+# 2026-12-09  0.1.3     CHATGPT   FUNC004-04: regresiones de carpetas vacías y recuperación.
 # =============================================================================
 """Pruebas del trabajador con copias temporales y el motor instalado."""
 
@@ -458,3 +459,103 @@ def test_diario_anterior_sin_nombre(traslado_activo):
     assert ingesta.main(["--config", str(config)]) == 0
     assert (raiz / "Procesados/Ejemplo/nivel/nota.txt").is_file()
     assert not diario.exists()
+
+
+def test_expedientes_vacios(entorno, capsys):
+    """Separa vacíos, subcarpetas vacías, documentación y árboles inseguros."""
+    raiz, base, config = entorno
+    (raiz / "Pendientes/Vacio").mkdir()
+    (raiz / "Pendientes/Vacio anidado/nivel/subnivel").mkdir(parents=True)
+    (raiz / "Pendientes/Inseguro/.git").mkdir(parents=True)
+    depositar(raiz, "Con documentos")
+    assert cola.ejecutar(config, None) == 1
+    assert (raiz / "Errores/Vacio").is_dir()
+    assert (raiz / "Errores/Vacio anidado/nivel/subnivel").is_dir()
+    assert (raiz / "Procesados/Con documentos/nivel/nota.txt").is_file()
+    assert (raiz / "Pendientes/Inseguro/.git").is_dir()
+    lote, = [p for p in base.iterdir() if p.is_dir()]
+    assert cola.leer(lote / "resumen.json") == dict(
+        estado="finalizado", capturados=4, procesados_0=1,
+        procesados_1=0, errores=2, intervencion=1)
+    recibos = [cola.leer(p) for p in lote.glob("*.json") if p.name != "resumen.json"]
+    vacios = [r for r in recibos if r.get("motivo") == "expediente_sin_documentos"]
+    assert len(vacios) == 2
+    for recibo in vacios:
+        salida = Path(recibo["salida"])
+        assert recibo["codigo"] == 2
+        assert recibo["manifiesto"] == ingesta.huella_archivo(salida / "manifiesto.json")
+        assert cola.leer(salida / "privado.json")["documentos"] == []
+        assert {p.name for p in salida.iterdir()} == {*ingesta.ARTEFACTOS, "manifiesto.json"}
+    salida = capsys.readouterr().out
+    assert "Vacio" not in salida and "Con documentos" not in salida
+
+
+@pytest.mark.parametrize("punto", ["salida", "renombre", "recibo"])
+def test_recuperar_expediente_vacio(entorno, monkeypatch, punto):
+    """Recupera el rechazo de un vacío sin repetir el inventario ni perder el motivo."""
+    raiz, base, config = entorno
+    origen = raiz / "Pendientes/Caso vacio"
+    origen.mkdir()
+    motor, mover, guardar = ingesta.inventariar, cola.trasladar, cola.guardar
+
+    def tras_salida(args, limites):
+        """Interrumpe después de crear un inventario íntegro sin documentos."""
+        motor(args, limites)
+        raise KeyboardInterrupt
+
+    def tras_renombre(origen, destino):
+        """Interrumpe una vez trasladada la copia a Errores."""
+        mover(origen, destino)
+        raise KeyboardInterrupt
+
+    def tras_recibo(ruta, valor):
+        """Interrumpe después de guardar el recibo y antes de retirar el diario."""
+        guardar(ruta, valor)
+        if valor.get("motivo") == "expediente_sin_documentos":
+            raise KeyboardInterrupt
+
+    with monkeypatch.context() as m:
+        if punto == "salida":
+            m.setattr(ingesta, "inventariar", tras_salida)
+        elif punto == "renombre":
+            m.setattr(cola, "trasladar", tras_renombre)
+        else:
+            m.setattr(cola, "guardar", tras_recibo)
+        with pytest.raises(KeyboardInterrupt):
+            cola.ejecutar(config, None)
+    diario = raiz / ".transaccion.json"
+    tx = cola.leer(diario)
+    lote = base / tx["lote"]
+    # El nuevo lote está vacío; el error recuperado pertenece al lote original.
+    assert ingesta.main(["--config", str(config)]) == 0
+    assert not diario.exists() and not origen.exists()
+    assert (raiz / "Errores/Caso vacio").is_dir()
+    recibo = cola.leer(lote / (tx["corrida"] + ".json"))
+    assert recibo["motivo"] == "expediente_sin_documentos" and recibo["codigo"] == 2
+    assert cola.leer(lote / "resumen.json")["errores"] == 1
+    assert len(list(base.glob("*/*/manifiesto.json"))) == 1
+
+
+def test_vacio_recibo_contradictorio(entorno, monkeypatch):
+    """Un recibo prematuro de un vacío bloquea el renombre y conserva las evidencias."""
+    raiz, base, config = entorno
+    origen = raiz / "Pendientes/Vacio"
+    origen.mkdir()
+
+    def interrumpir(origen, destino):
+        """Detiene el trabajador antes de mover el expediente vacío."""
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as m:
+        m.setattr(cola, "trasladar", interrumpir)
+        with pytest.raises(KeyboardInterrupt):
+            cola.ejecutar(config, None)
+    tx = cola.leer(raiz / ".transaccion.json")
+    lote = base / tx["lote"]
+    recibo = lote / (tx["corrida"] + ".json")
+    cola.guardar(recibo, dict(id=tx["id"], origen=str(origen),
+                              destino=str(raiz / "Errores" / tx["destino"]),
+                              salida=str(lote / tx["corrida"]), codigo=2,
+                              procedencia=tx["procedencia"], manifiesto=tx["manifiesto"],
+                              motivo="expediente_sin_documentos"))
+    exigir_bloqueo_intacto(config, raiz.parent)

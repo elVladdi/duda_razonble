@@ -9,7 +9,7 @@
 #
 # FECHA CREACIÓN : 2026-12-09
 # ÚLTIMA REVISIÓN: 2026-12-09
-# VERSIÓN        : 0.1.2
+# VERSIÓN        : 0.1.3
 #
 # TAREA          : DEV-004
 # REQUERIMIENTOS : RF-01–06,42,51 (parcial)
@@ -26,6 +26,7 @@
 # 2026-12-09  0.1.0     CODEX     Implementación de FUNC004-02, versión 2.
 # 2026-12-09  0.1.1     CODEX     AUD004-03: validar diario y recibo antes de modificar la cola.
 # 2026-12-09  0.1.2     CHATGPT   FUNC004-03: separar nombre de carpeta e identificador interno.
+# 2026-12-09  0.1.3     CHATGPT   FUNC004-04: rechazar expedientes sin documentos con evidencia íntegra.
 # =============================================================================
 """Trabajador secuencial de la cola. La única búsqueda de trabajo enumera Pendientes."""
 
@@ -214,7 +215,7 @@ def trasladar(origen: Path, destino: Path) -> None:
 
 
 def verificar(salida: Path, tx: dict) -> tuple[int, str]:
-    """Reutiliza la validación de las cuatro huellas y exige una primera corrida actual."""
+    """Verifica las cuatro huellas y clasifica un inventario vacío como error de cola."""
     ruta_segura(salida)
     if {p.name for p in salida.iterdir()} != {*motor.ARTEFACTOS, "manifiesto.json"}:
         raise motor.Seguridad("inventario de artefactos inesperado")
@@ -224,6 +225,9 @@ def verificar(salida: Path, tx: dict) -> tuple[int, str]:
     manifiesto = json.loads(motor.leer_artefacto(salida / "manifiesto.json", salida))
     if manifiesto["comparacion"] or manifiesto["limites"] != tx["limites"]:
         raise motor.Seguridad("corrida incompatible")
+    # Un inventario íntegro no implica que exista documentación que evaluar.
+    if not exp["documentos"]:
+        return 2, digest
     return int(manifiesto["estado"] == "parcial"), digest
 
 
@@ -258,9 +262,9 @@ def validar_diario(tx: dict, cola: Path, base: Path) -> None:
         codigo, digest = tx["codigo"], tx["manifiesto"]
         if (type(codigo) is not int or codigo not in (0, 1, 2)
                 or tx["destino"] not in (nombre_origen(tx), destino_alterno(tx))
-                or (codigo == 2 and digest is not None)
-                or (codigo != 2 and (not isinstance(digest, str)
-                                     or not re.fullmatch(r"[0-9a-f]{64}", digest)))):
+                or (digest is None and codigo != 2)
+                or (digest is not None and (not isinstance(digest, str)
+                                           or not re.fullmatch(r"[0-9a-f]{64}", digest)))):
             raise motor.Seguridad("campos de traslado inválidos")
 
 
@@ -281,14 +285,15 @@ def finalizar(cola: Path, base: Path, tx: dict, resultado: tuple[int, str | None
         codigo, digest = verificar(salida, tx) if resultado is None else resultado
         planificar(cola, tx, codigo, digest)
     codigo = tx["codigo"]
-    if codigo == 2:
+    if codigo == 2 and tx["manifiesto"] is None:
+        # Error técnico sin inventario válido: no admitir una salida íntegra contradictoria.
         try:
             verificar(salida, tx)
         except (ValueError, KeyError, TypeError, FileNotFoundError, RecursionError):
             pass
         else:
             raise motor.Seguridad("una corrida válida contradice el error registrado")
-    if codigo != 2 and verificar(salida, tx) != (codigo, tx["manifiesto"]):
+    elif verificar(salida, tx) != (codigo, tx["manifiesto"]):
         raise motor.Seguridad("corrida alterada")
     estado = "Procesados" if codigo != 2 else "Errores"
     destino = ruta_segura(cola / estado / tx["destino"], True)
@@ -302,6 +307,9 @@ def finalizar(cola: Path, base: Path, tx: dict, resultado: tuple[int, str | None
     clave = ("procesados_0", "procesados_1", "errores")[codigo]
     registro = dict(id=tx["id"], origen=str(origen), destino=str(destino), salida=str(salida),
                     codigo=codigo, procedencia=tx["procedencia"], manifiesto=tx["manifiesto"])
+    # Código 2 con huella válida solo puede corresponder a un inventario vacío.
+    if codigo == 2 and tx["manifiesto"] is not None:
+        registro["motivo"] = "expediente_sin_documentos"
     if con_recibo:
         if presente:
             raise motor.Seguridad("recibo anterior al traslado")
