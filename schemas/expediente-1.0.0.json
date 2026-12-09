@@ -1,0 +1,399 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:duda-razonable:expediente:1.0.0",
+  "$ref": "#/$defs/Expediente",
+  "$defs": {
+    "Localizador": {
+      "type": "object",
+      "properties": {
+        "documento_id": {
+          "type": "string"
+        },
+        "version_id": {
+          "type": "string"
+        },
+        "pagina": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fragmento": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "documento_id",
+        "version_id",
+        "pagina",
+        "fragmento"
+      ],
+      "additionalProperties": false
+    },
+    "DAM": {
+      "type": "object",
+      "properties": {
+        "referencia": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "referencia"
+      ],
+      "additionalProperties": false
+    },
+    "Campo": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "nombre": {
+          "type": "string"
+        },
+        "estado": {
+          "enum": [
+            "presente",
+            "ausente",
+            "no_evaluado",
+            "ambiguo",
+            "ilegible"
+          ]
+        },
+        "valor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "unidad": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "moneda": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fuentes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Localizador"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "nombre",
+        "estado",
+        "valor",
+        "unidad",
+        "moneda",
+        "fuentes"
+      ],
+      "additionalProperties": false
+    },
+    "Hallazgo": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "estado": {
+          "enum": [
+            "no_evaluado",
+            "ambiguo",
+            "presente",
+            "ausente"
+          ]
+        },
+        "descripcion": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fuentes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Localizador"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "estado",
+        "descripcion",
+        "fuentes"
+      ],
+      "additionalProperties": false
+    },
+    "Pago": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "estado": {
+          "enum": [
+            "no_evaluado",
+            "ambiguo",
+            "presente",
+            "ausente"
+          ]
+        },
+        "importe": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "moneda": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fuentes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Localizador"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "estado",
+        "importe",
+        "moneda",
+        "fuentes"
+      ],
+      "additionalProperties": false
+    },
+    "Documento": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "ruta": {
+          "type": "string"
+        },
+        "archivo_id": {
+          "type": "string"
+        },
+        "version_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sha256": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tamano": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "extension": {
+          "type": "string"
+        },
+        "tipo": {
+          "enum": [
+            "pdf",
+            "txt",
+            "zip",
+            "imagen",
+            "office",
+            "desconocido"
+          ]
+        },
+        "estado": {
+          "enum": [
+            "inventariado",
+            "firma_invalida",
+            "no_soportado",
+            "no_legible",
+            "limite",
+            "modificado"
+          ]
+        },
+        "motivo": {
+          "type": "string"
+        },
+        "fecha_modificacion_ns": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "ruta",
+        "archivo_id",
+        "version_id",
+        "sha256",
+        "tamano",
+        "extension",
+        "tipo",
+        "estado",
+        "motivo",
+        "fecha_modificacion_ns"
+      ],
+      "additionalProperties": false
+    },
+    "Duplicado": {
+      "type": "object",
+      "properties": {
+        "sha256": {
+          "type": "string"
+        },
+        "documentos": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "sha256",
+        "documentos"
+      ],
+      "additionalProperties": false
+    },
+    "Expediente": {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "enum": [
+            "1.0.0"
+          ]
+        },
+        "expediente_id": {
+          "type": "string"
+        },
+        "dam": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DAM"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "documentos": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Documento"
+          }
+        },
+        "duplicados": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Duplicado"
+          }
+        },
+        "campos": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Campo"
+          }
+        },
+        "hallazgos": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Hallazgo"
+          }
+        },
+        "pagos": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Pago"
+          }
+        }
+      },
+      "required": [
+        "schema_version",
+        "expediente_id",
+        "dam",
+        "documentos",
+        "duplicados",
+        "campos",
+        "hallazgos",
+        "pagos"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

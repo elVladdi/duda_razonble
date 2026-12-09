@@ -55,3 +55,21 @@ artifacts/
 .vscode/
 .idea/
 .DS_Store
+
+# DEV-004 — artefactos de ejecución privada, no esquemas versionados
+privado.json
+*-privado.json
+manifiesto.json
+resumen-publicable.json
+resumen.md
+/ingesta-local/
+/outputs/
+
+# AUD003-01: defensa adicional, siempre preparar bundle fuera del checkout
+codigo.zip
+bundle-win64/
+bundle-dev003/
+entorno-offline/
+entorno-local/
+restaurado-dev003/
+publicable.json

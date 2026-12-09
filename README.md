@@ -59,3 +59,12 @@ git status --short
 ```
 
 La importación debe imprimir `0.1.0` y `git status --short` debe quedar vacío. El comando integrado ejecuta Ruff, pytest y el verificador documental en ese orden. Devuelve el primer código distinto de cero y detiene la secuencia. Para consultar solo los diagnósticos de documentación, ejecuta `uv run --locked python scripts/check_documentation.py` desde la raíz. El verificador comprueba campos, fechas, historial y presencia de docstrings. La exactitud de sus contenidos se revisa manualmente.
+
+### Ingesta local (candidato DEV-002/003/004)
+[Protocolo de validación y comandos PowerShell](docs/ingesta-local.md). [Contratos versionados](schemas/README.md). No hay aprobación ni validación de expedientes reales todavía; no enviar datos a GitHub o a agentes.
+
+Para el candidato corregido, use [verificación de identidad y reutilización editable/restaurada](docs/portabilidad.md#5-reutilización-y-comprobación-del-candidato-aud003-01) antes de cualquier ingesta. El bundle nuevo incluye archivos técnicos de la suite actual; un paquete 0.1.0 antiguo no acredita el SHA candidato. Ingesta real sujeta a revisión y autorización.
+
+**Entrada directa (FUNC004-01):** `python -m duda_razonable.ingesta --documentos RUTA_ABSOLUTA --expediente CASO-005 --salida RUTA_NUEVA` (ejemplo ficticio; usar el intérprete verificado). Se mantiene `--raiz` como modo legado; los cuatro EXP son ejemplos, no límites del motor. Reutilizar el entorno editable si corresponde al SHA candidato. No reorganizar originales. Solo carpetas locales autorizadas por infraestructura y salidas externas; véase [guía de ingesta](docs/ingesta-local.md).
+
+**Cola local (FUNC004-02).** Configure `DUDA_RAZONABLE_CONFIG` una vez y ejecute `python -m duda_razonable.ingesta` con el intérprete verificado. La [guía de operación por lotes](docs/ingesta-local.md#cola-de-copias-de-trabajo-func004-02) explica cómo depositar copias completas, consultar resultados privados y recuperar una corrida interrumpida.

@@ -1,0 +1,9 @@
+{
+  "expediente": "CASO-005",
+  "salida": "ELEGIR_RUTA_ABSOLUTA_NUEVA",
+  "max_entradas": 10000,
+  "max_bytes": 268435456,
+  "max_total": 4294967296,
+  "max_profundidad": 32,
+  "documentos": "ELEGIR_CARPETA_DOCUMENTAL_ABSOLUTA_AUTORIZADA"
+}

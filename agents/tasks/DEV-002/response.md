@@ -1,0 +1,25 @@
+# DEV-002 — Respuesta de desarrollo: contratos versionados
+
+Fecha: 2026-12-07. Rol: desarrollo CHATGPT (sustitución temporal autorizada).
+Rama: `dev/DEV-002-004-ingesta`. PR [#6](https://github.com/elVladdi/duda_razonble/pull/6), issue #5. Candidato de código: [8a312ed756c993114058f5222a7da111226f7150](https://github.com/elVladdi/duda_razonble/commit/8a312ed756c993114058f5222a7da111226f7150). Base de asignación d972d15c7bfd8c6b70d4e035e25845c8d6bfe395, main integrado 61f45eb825716129782bf944f9e9d70da5e5abf8. No fusionar ni cerrar tarea sin auditoría y aprobación humana.
+
+## Pruebas ejecutadas
+GitHub Actions, Windows AMD64, CPython 3.11.18, uv 0.13.13, Ruff 0.17.6, pytest 9.2.0, paquete 0.1.0. [CI run 47890079606](https://github.com/elVladdi/duda_razonble/actions/runs/47890079606), job 146877638005, head exacto 8a312ed756c993114058f5222a7da111226f7150; conclusión success. Logs comprobados: instalación desde lock y versiones, Ruff All checks passed, pytest 76 passed in 4.42s, verificador 13 archivos, control integrado Ruff y 76 passed in 3.02s más 13 archivos, Git limpio y hashes pyproject.toml/uv.lock sin cambios. Sin omisiones informadas. CI anterior [47889832421](https://github.com/elVladdi/duda_razonble/actions/runs/47889832421), job 146876758651, head dfd014fac54e7de01e79492536a822073a61a42e, 73 pruebas; el candidato posterior añade tres. 54 pruebas previas conservadas; 22 nuevas. Comandos reales en CI: uv sync --locked --python 3.11.18; uv run --locked python -m ruff check .; uv run --locked python -m pytest -q; uv run --locked python scripts/check_documentation.py; uv run --locked python scripts/check.py. No se ejecutó clon local por falta de resolución DNS de github.com desde el entorno aislado; Python local 3.13.5 no es la versión fijada. No atribuir ejecución local ni validación real. No se cambió CI, pyproject ni lock.
+
+## Privacidad y límites comunes
+Revisión de los cambios destinados al árbol Git mediante conector (sin staging local disponible): 12 rutas permitidas desde asignación, código y documentación de autoría de desarrollo, sin binarios, expedientes ni credenciales en fuentes nuevas; pruebas con archivos mínimos temporales. Sin acceso a documentos reales ni datos sensibles. No se ejecutó E1–E9 ni H2, no se declaró cobertura completa de RF ni se modificó gobierno. Los resultados reales dependen de dirección. No se solicita información adicional. Las tres tareas se entregan juntas, no se aprueban ni se fusionan.
+
+## Entregables
+- src/duda_razonable/contratos.py: TypedDict para expediente, DAM opcional, documento lógico, archivo y versión, localizador, campo, hallazgo, pago y duplicado. Esquema 1.0.0, estados explícitos, tipos serializables, validación de estructura e invariantes, identidad por expediente/ruta, referencias de evidencia y SHA-256.
+- schemas/expediente-1.0.0.json y schemas/README.md: contrato publicado, decisiones provisionales y compatibilidad. La prueba proyecta todos los tipos al esquema y verifica igualdad del esquema publicado con el ejecutable; las reglas de integridad se aplican además del JSON Schema.
+- tests/test_contratos.py: 8 pruebas (igualdad y tipos, roundtrip con DAM nula/provisional, 5 variantes inválidas y referencia/estado); además tests de integración de inventario de DEV-004.
+- scripts/check_documentation.py: registro de asignaciones DEV-002/003/004=CHATGPT, historial anterior conservado.
+
+## Criterios y trazabilidad
+RF-01: contrato de expediente/inventario y referencias. RF-12–16,21–26,33,47: estructuras habilitantes solamente; sin extracción, validación de negocio, conciliación, grafo ni visualización. No implementar RF futuros. E: No aplica.
+Decisiones provisionales: los cuatro IDs son identificadores locales, no números DAM. DAM referencia nullable, no datos adicionales. Todos los atributos del contrato son obligatorios estructuralmente; los opcionales se representan por null. Documento lógico y archivo son 1:1 en ingesta, IDs separados; versión por hash; localizador página base uno o null. Campo/hallazgo/pago presente exige fuente y contenido; otros estados no afirman valor. Importe textual decimal, moneda y unidad no inferidas; sin operación de pago consolidada. Se requiere evolución explícita del esquema al incorporar segmentación, evidencia y reglas de negocio. Las pruebas no constituyen dataset.
+Criterio técnico satisfecho según CI; pendiente auditoría independiente. No marcar RF completos.
+
+## Registro de invocación
+Dirección: «Asume el rol de agente de desarrollo del proyecto Evaluación Documental en Duda Razonable, en sustitución temporal de Codex, conforme a la autorización de dirección. Repositorio: https://github.com/elVladdi/duda_razonble.git. Rama: dev/DEV-002-004-ingesta. Lee y ejecuta las instrucciones contenidas en: agents/tasks/DEV-002/prompt.md. Desarrolla conjuntamente DEV-002, DEV-003 y DEV-004. Cumple estrictamente el protocolo del proyecto. Implementa, ejecuta las pruebas y publica los resultados en GitHub. No fusiones la PR ni inicies DEV-005.»
+El prompt oficial y la autorización se conservan sin alteración.
