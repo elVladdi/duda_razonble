@@ -1,0 +1,54 @@
+# =============================================================================
+# PROYECTO       : Evaluación Documental en Duda Razonable
+# ARCHIVO        : mvp-02.yml
+# COMPONENTE     : Comprobación focalizada experimental
+# OBJETIVO       : Ejecutar exclusivamente las pruebas MVP-02 con Python disponible.
+# AUTOR          : Vladmir Molleapasa
+# DESARROLLO     : CHATGPT
+# FECHA CREACIÓN : 2026-12-09
+# ÚLTIMA REVISIÓN: 2026-12-09
+# VERSIÓN        : 0.1.0
+# TAREA          : MVP-02
+# REQUERIMIENTOS : RF-07–08,12–16,47 (parcial)
+# EXPERIMENTO    : E2–E4
+# ENTRADAS       : SHA de experimental/mvp y fixtures mínimos.
+# SALIDAS        : Resultado focalizado de unittest.
+# DEPENDENCIAS   : Python 3.11 preinstalado del runner, Git.
+# RESTRICCIONES  : Sin instalar paquetes, sin datos reales ni suites históricas.
+# HISTORIAL DE MODIFICACIONES
+# -----------------------------------------------------------------------------
+# Fecha       Versión   Autor     Descripción
+# 2026-12-09  0.1.0     CHATGPT   Verificación mínima del delta experimental.
+# =============================================================================
+name: MVP-02 focalizado
+on:
+  push:
+    branches: [experimental/mvp]
+    paths:
+      - 'experimento.py'
+      - 'src/duda_razonable/clasificacion.py'
+      - 'src/duda_razonable/extraccion.py'
+      - 'src/duda_razonable/validacion.py'
+      - 'tests/test_mvp02.py'
+      - '.github/workflows/mvp-02.yml'
+permissions:
+  contents: read
+jobs:
+  pruebas:
+    runs-on: windows-2025
+    timeout-minutes: 5
+    env:
+      PYTHONPATH: src
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Pruebas focalizadas sin instalación
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ((git rev-parse HEAD) -ne $env:GITHUB_SHA) { throw 'SHA distinto' }
+          git rev-parse HEAD
+          py -3.11 --version
+          py -3.11 -m unittest discover -s tests -p test_mvp02.py -v

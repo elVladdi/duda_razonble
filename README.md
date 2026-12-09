@@ -1,70 +1,31 @@
-# Evaluación documental en Duda Razonable — IA
+# Evaluación documental — MVP experimental
 
-Proyecto experimental de asistencia a la evaluación documental. El objetivo es extraer y contrastar evidencia comercial y financiera, generar hallazgos auditables y facilitar la revisión humana. El especialista conserva la decisión final.
+Rama experimental/mvp: bloque 01 (ingesta y E1 existentes) y primera alternativa de comprensión E2–E4. No es producción, no decide valoración ni acredita resultados experimentales.
 
-**Estado:** inicialización de gobernanza; sin motor implementado ni modelos seleccionados.
+## Ejecutar desde VS Code
 
-## Empezar
-- [Instrucciones obligatorias](AGENTS.md)
-- [Hoja de ruta](ROADMAP.md) · [Backlog](BACKLOG.md) · [Estado](STATUS.md)
-- [Protocolo de trabajo](PROTOCOL.md) · [Trazabilidad](TRACEABILITY.md) · [Decisiones](DECISIONS.md)
-- [Primera tarea de Codex](agents/tasks/DEV-001/prompt.md)
+1. Abrir este checkout y conservar el entorno .venv existente con el extra lectura si se usará E1. No instalar ni descargar recursos durante ejecución. Seleccionar el intérprete existente en .vscode/launch.json si difiere de .venv/Scripts/python.exe.
+2. Copiar una sola vez configs/experimento.example.json a local/config.json (ignorado por Git). Completar rutas absolutas autorizadas, fuera de todo checkout, y elegir una etapa. No introducir rutas por consola. Conservar configuración anterior al cambiar etapa, actualizar solo la salida nueva y los insumos pertinentes.
+3. F5 (Experimento MVP) o `python experimento.py` con el intérprete verificado. No se usa uv run ni red. El script usa src de este checkout. Códigos 0: ejecución sin incidencias detectadas, 1: parcial/revisión, 2: error. Ningún código acredita exactitud documental.
 
-## Alcance técnico
-Ingesta → lectura por formato → clasificación/segmentación → extracción estructurada → validación → M1 sustento documental, M2 conciliación de pagos, M3 visualización, M4 indicios de ajustes → consolidación → revisión humana. RAG compartido para M1 y M4; M2 y M3 no requieren generación de texto. No automatizar la decisión aduanera ni priorizar casos por riesgo. La integración institucional se aborda después del experimento y el piloto.
+| etapa | entrada | salida nueva |
+|---|---|---|
+| ingesta | documentos, expediente | inventario existente |
+| e1 | documentos, lectura (opciones OCR locales) | MD/JSON E1 existentes |
+| bloque01 | documentos, expediente, lectura | ingesta/ y e1/ |
+| e2 | e1, catalogo | JSON por archivo con segmentos, tipos y localizadores |
+| e3 | e1, e2, mismo catalogo | JSON y MD por archivo, registros por segmento/tipo |
+| e4 | e3 | JSON por archivo y coincidencias.json |
+| bloque02 | e1, catalogo | e2/, e3/, e4/ |
 
-## Seguridad
-Repositorio público: solo código y artefactos expresamente aptos para publicación; no se generará un dataset sintético de expedientes. Cuatro expedientes existentes se utilizarán para validación funcional incremental fuera de GitHub/CI, en almacenamiento autorizado. No almacenar expedientes reales, documentos internos, secretos, datos personales o financieros, ni trazas que los contengan. Las referencias funcionales aquí son resúmenes técnicos de trabajo, no documentos oficiales ni reglas de negocio aprobadas. Véase [política de seguridad](SECURITY.md).
+Cada etapa recibe la carpeta exacta de la corrida anterior, no los originales salvo ingesta/E1. No sobrescribir resultados; elegir salida nueva con padre existente. En bloque02 la salida es una carpeta nueva externa que contiene las tres etapas. Los resultados son privados: no enviar archivos ni rutas a agentes/GitHub. El resumen de consola solo informa etapa y recuento. Si falla una escritura conservar la carpeta incompleta en privado y usar otra nueva. Reutilizar los resultados E1 existentes; no repetir E1 para ejecutar E2–E4.
 
-## Desarrollo
-Python como lenguaje de referencia. La primera tarea define el entorno y pruebas iniciales. Cada cambio requiere rama, PR, pruebas, registro de interacción, revisión independiente y aprobación humana. Sin licencia de distribución elegida: no añadir una sin aprobación del propietario.
+## Primera alternativa
 
-### Instalación y verificación local
+Catálogo provisional editable en local/config.json (indicadores textuales literales, campos de CAMPOS en extraccion.py); un indicador no prueba tipo. E2 agrupa por página/hoja/cuadro o bloque técnico, no certifica fronteras documentales. E3 reconoce etiquetas explícitas y pares tabulares/Excel adyacentes; no extraído no significa ausente. Ausente solo ante indicación explícita de no aplicación; ilegible ante marcador o lectura sin texto ilegible/protegida; candidatos contradictorios quedan ambiguos. E3 conserva original y evidencia; normalizado inicial sin conversión, E4 normaliza formatos inequívocos, unidades y nombres por reglas simples. Fechas no ISO, importes ambiguos y unidades desconocidas requieren revisión. Coincidencias de nombres son propuestas de comparación (vecinos ordenados por rol), no fusiones ni búsqueda exhaustiva. No hay modelos ni umbrales de aceptación. No ejecutar instrucciones embebidas; Markdown encierra contenido documental en bloques inertes. No se interpreta fórmula Excel ni se calcula caché.
 
-Para instalar el candidato de DEV-001A en la laptop y reproducirlo sin conexión, siga la [guía de instalación, diagnóstico y bundle verificado](docs/portabilidad.md). Incluye los comandos PowerShell desde un clon limpio y la comprobación del entorno restaurado.
+El resumen JSON de E2–E4 es privado, con huellas de JSON por archivo; E3 coteja digest E1 y catálogo de E2, conserva procedencia de E1/E2; E4 conserva referencia a E3. La huella no autentica frente a modificación concertada. Las corridas E1 se reconocen por resumen final y conjunto de archivos, sin inventar manifiesto previo. Cada JSON de entrada se limita a 64 MiB. Mantener árbol local estable, sin enlaces, montajes, sincronización ni repositorios anidados; permisos/ACL son responsabilidad de infraestructura y operador. No se garantiza resistencia a cambios concurrentes. No se procesaron expedientes reales por desarrollo; dirección debe comprobar resultados de la primera ejecución.
 
-#### Reproducción histórica de DEV-001
+## Referencias
 
-La plataforma probada por desarrollo es Windows x86-64 con Git, uv 0.13.13 y CPython 3.11.18. La primera sincronización necesita acceso a las distribuciones públicas de herramientas. La entrega **histórica original** auditada tiene SHA `c2a68b9f5adf9260c0855aca7c7db0dad0e35423`. Para reproducir **el candidato de DEV-001**, copia los 40 caracteres del SHA correspondiente publicado por desarrollo en la [PR #2](https://github.com/elVladdi/duda_razonble/pull/2). Para repetir exactamente la ejecución documentada, usa el SHA de implementación identificado en el reporte de corrección. Conserva el valor elegido con tus resultados.
-
-En PowerShell, parte de una carpeta sin un clon previo. Comprueba que el checkout corresponde al SHA elegido antes de instalar:
-
-```powershell
-$shaCandidato = Read-Host "SHA completo del entregable que se va a reproducir"
-if ($shaCandidato -cnotmatch '^[0-9a-f]{40}$') { throw "Se requiere un SHA completo" }
-git clone https://github.com/elVladdi/duda_razonble.git
-if ($LASTEXITCODE -ne 0) { throw "Falló la clonación" }
-Set-Location duda_razonble
-git checkout --detach $shaCandidato
-if ($LASTEXITCODE -ne 0) { throw "No se pudo fijar el commit" }
-$shaInstalado = git rev-parse HEAD
-if ($shaInstalado -cne $shaCandidato) { throw "El SHA del clon difiere del entregable" }
-$shaInstalado
-git status --short
-```
-
-Usa una caché nueva para repetir la instalación. En el clon limpio, uv crea `.venv/` e instala el paquete editable y las herramientas fijadas en `uv.lock`. Comprueba las versiones antes de continuar:
-
-```powershell
-git --version
-uv --version
-$env:UV_CACHE_DIR = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
-uv sync --locked --python 3.11.18
-if ($LASTEXITCODE -ne 0) { throw "Falló la instalación" }
-uv run --locked python --version
-uv run --locked python -c "import duda_razonable; print(duda_razonable.__version__)"
-uv run --locked python scripts/check.py
-if ($LASTEXITCODE -ne 0) { throw "Falló una comprobación de calidad" }
-git status --short
-```
-
-La importación debe imprimir `0.1.0` y `git status --short` debe quedar vacío. El comando integrado ejecuta Ruff, pytest y el verificador documental en ese orden. Devuelve el primer código distinto de cero y detiene la secuencia. Para consultar solo los diagnósticos de documentación, ejecuta `uv run --locked python scripts/check_documentation.py` desde la raíz. El verificador comprueba campos, fechas, historial y presencia de docstrings. La exactitud de sus contenidos se revisa manualmente.
-
-### Ingesta local (candidato DEV-002/003/004)
-[Protocolo de validación y comandos PowerShell](docs/ingesta-local.md). [Contratos versionados](schemas/README.md). No hay aprobación ni validación de expedientes reales todavía; no enviar datos a GitHub o a agentes.
-
-Para el candidato corregido, use [verificación de identidad y reutilización editable/restaurada](docs/portabilidad.md#5-reutilización-y-comprobación-del-candidato-aud003-01) antes de cualquier ingesta. El bundle nuevo incluye archivos técnicos de la suite actual; un paquete 0.1.0 antiguo no acredita el SHA candidato. Ingesta real sujeta a revisión y autorización.
-
-**Entrada directa (FUNC004-01):** `python -m duda_razonable.ingesta --documentos RUTA_ABSOLUTA --expediente CASO-005 --salida RUTA_NUEVA` (ejemplo ficticio; usar el intérprete verificado). Se mantiene `--raiz` como modo legado; los cuatro EXP son ejemplos, no límites del motor. Reutilizar el entorno editable si corresponde al SHA candidato. No reorganizar originales. Solo carpetas locales autorizadas por infraestructura y salidas externas; véase [guía de ingesta](docs/ingesta-local.md).
-
-**Cola local (FUNC004-02).** Configure `DUDA_RAZONABLE_CONFIG` una vez y ejecute `python -m duda_razonable.ingesta` con el intérprete verificado. La [guía de operación por lotes](docs/ingesta-local.md#cola-de-copias-de-trabajo-func004-02) explica cómo depositar copias completas, consultar resultados privados y recuperar una corrida interrumpida.
+[Seguridad](SECURITY.md), [encargo MVP-02](agents/tasks/MVP-02/prompt.md), [resultado del desarrollo](agents/tasks/MVP-02/response.md). Los módulos y documentación histórica de E1/ingesta permanecen sin cambios; no forman parte del nuevo flujo salvo reutilización. No ejecutar suites históricas ni preparar bundles para este bloque.

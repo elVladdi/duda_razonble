@@ -1,0 +1,62 @@
+{
+  "etapa": "bloque02",
+  "documentos": "RUTA_ABSOLUTA_DOCUMENTOS",
+  "expediente": "CASO-005",
+  "salida": "RUTA_ABSOLUTA_SALIDA_NUEVA",
+  "e1": "RUTA_ABSOLUTA_RESULTADOS_E1",
+  "e2": "RUTA_ABSOLUTA_RESULTADOS_E2",
+  "e3": "RUTA_ABSOLUTA_RESULTADOS_E3",
+  "lectura": {
+    "tesseract": "C:/Program Files/Tesseract-OCR/tesseract.exe",
+    "tessdata": "C:/Program Files/Tesseract-OCR/tessdata",
+    "idiomas": "eng"
+  },
+  "catalogo": {
+    "factura": {
+      "indicadores": [
+        "commercial invoice",
+        "factura comercial",
+        "invoice"
+      ],
+      "campos": [
+        "fecha",
+        "referencia",
+        "proveedor",
+        "comprador",
+        "monto",
+        "moneda",
+        "incoterm",
+        "mercancia",
+        "cantidad",
+        "unidad"
+      ]
+    },
+    "pago": {
+      "indicadores": [
+        "payment confirmation",
+        "comprobante de pago",
+        "transferencia bancaria"
+      ],
+      "campos": [
+        "fecha",
+        "referencia",
+        "monto",
+        "moneda",
+        "cuenta",
+        "beneficiario"
+      ]
+    },
+    "lista_empaque": {
+      "indicadores": [
+        "packing list",
+        "lista de empaque"
+      ],
+      "campos": [
+        "referencia",
+        "mercancia",
+        "cantidad",
+        "unidad"
+      ]
+    }
+  }
+}
