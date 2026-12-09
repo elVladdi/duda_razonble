@@ -7,7 +7,7 @@
 # DESARROLLO     : CHATGPT
 # FECHA CREACIÓN : 2026-12-09
 # ÚLTIMA REVISIÓN: 2026-12-09
-# VERSIÓN        : 0.1.0
+# VERSIÓN        : 0.1.1
 # TAREA          : MVP-02
 # REQUERIMIENTOS : RF-07–08,12–16,47 (parcial)
 # EXPERIMENTO    : E2–E4
@@ -19,6 +19,7 @@
 # -----------------------------------------------------------------------------
 # Fecha       Versión   Autor     Descripción
 # 2026-12-09  0.1.0     CHATGPT   Verificación mínima del delta experimental.
+# 2026-12-09  0.1.1     CHATGPT   Fixture de metadatos de distribución sin instalación.
 # =============================================================================
 name: MVP-02 focalizado
 on:
@@ -51,4 +52,9 @@ jobs:
           if ((git rev-parse HEAD) -ne $env:GITHUB_SHA) { throw 'SHA distinto' }
           git rev-parse HEAD
           py -3.11 --version
+          # __init__ consulta los metadatos del paquete instalado. Para esta
+          # prueba de fuentes, crear únicamente un fixture de metadatos temporal.
+          $meta = Join-Path $env:RUNNER_TEMP 'mvp-meta'
+          py -3.11 -c "import sys,tomllib; from pathlib import Path; p=tomllib.loads(Path('pyproject.toml').read_text(encoding='utf-8'))['project']; d=Path(sys.argv[1])/('duda_razonable-'+p['version']+'.dist-info'); d.mkdir(parents=True); (d/'METADATA').write_text('Name: '+p['name']+'\nVersion: '+p['version']+'\n',encoding='utf-8')" $meta
+          $env:PYTHONPATH = "src;$meta"
           py -3.11 -m unittest discover -s tests -p test_mvp02.py -v
