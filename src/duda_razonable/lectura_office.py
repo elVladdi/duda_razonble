@@ -9,7 +9,7 @@
 #
 # FECHA CREACIÓN : 2026-12-09
 # ÚLTIMA REVISIÓN: 2026-12-09
-# VERSIÓN        : 0.1.0
+# VERSIÓN        : 0.1.1
 #
 # TAREA          : DEV-005
 # REQUERIMIENTOS : RF-06,09–11 (parcial)
@@ -24,6 +24,7 @@
 # -----------------------------------------------------------------------------
 # Fecha       Versión   Autor     Descripción
 # 2026-12-09  0.1.0     CODEX     Primera iteración ejecutable de E1.
+# 2026-12-09  0.1.1     CODEX     AUD005-02: cuadrícula de Word y presencia de caché en Excel.
 # =============================================================================
 """Lectura de valores OOXML tal como están almacenados, sin abrir aplicaciones Office."""
 
@@ -112,6 +113,21 @@ def texto_word(parrafo: ET.Element) -> str:
     return "".join(fragmentos)
 
 
+def medida_cuadricula(nodo: ET.Element, ruta: str, defecto: int) -> int | None:
+    """Distingue una medida omitida de una duplicada, inválida o fuera del dominio."""
+    medidas = nodo.findall(ruta)
+    if not medidas:
+        return defecto
+    valor = atributo(medidas[0], "val") or ""
+    if len(medidas) != 1 or not re.fullmatch(r"[+-]?[0-9]+", valor):
+        return None
+    try:
+        numero = int(valor)
+    except ValueError:
+        return None
+    return numero if numero >= defecto else None
+
+
 def leer_word(paquete: Paquete, parte: str, lectura: Lectura) -> None:
     """Emite párrafos y tablas por orden XML, enlazando imágenes con el párrafo o celda."""
     rels = paquete.relaciones(parte)
@@ -138,19 +154,28 @@ def leer_word(paquete: Paquete, parte: str, lectura: Lectura) -> None:
                     leer_imagen(paquete.bytes(destino), lectura, sitio)
                 except ImportError:
                     lectura.incidencia("dependencia_imagen_ausente", sitio)
+                except MemoryError:
+                    raise
                 except Exception:
                     lectura.incidencia("imagen_no_legible", sitio)
         elif nombre == "tbl":
             indices["tbl"] += 1
             tabla = lugar | {"tabla": indices["tbl"]}
-            filas = [fila.findall("{*}tc") for fila in nodo.findall("{*}tr")]
+            filas = nodo.findall("{*}tr")
             # La matriz es la vista tabular; cada párrafo conserva además su localizador.
             lectura.bloque("docx_tabla", tabla, filas=[
-                ["\n".join(texto_word(p) for p in celda.findall("{*}p")) for celda in fila]
+                ["\n".join(texto_word(p) for p in celda.findall("{*}p")) for celda in fila.findall("{*}tc")]
                 for fila in filas])
             for i, fila in enumerate(filas, 1):
-                for j, celda in enumerate(fila, 1):
-                    recorrer(celda, tabla | {"fila": i, "columna": j})
+                antes = medida_cuadricula(fila, "{*}trPr/{*}gridBefore", 0)
+                columna = None if antes is None else antes + 1
+                for j, celda in enumerate(fila.findall("{*}tc"), 1):
+                    ancho = medida_cuadricula(celda, "{*}tcPr/{*}gridSpan", 1)
+                    if ancho is None:
+                        columna = None
+                    recorrer(celda, tabla | {"fila": i, "celda_fisica": j, "columna": columna,
+                                            "grid_span": ancho})
+                    columna = columna + ancho if columna is not None and ancho is not None else None
         else:
             for hijo in nodo:
                 recorrer(hijo, lugar)
@@ -212,8 +237,11 @@ def leer_excel(paquete: Paquete, parte: str, lectura: Lectura) -> None:
                 f = celda.find("{*}f")
                 registro = {"tipo_celda": tipo, "valor_xml": valor}
                 if f is not None:
+                    cache = "" if tipo == "str" and v is not None and valor is None else valor
+                    if tipo == "n" and cache is not None and not cache.strip():
+                        cache = None
                     registro.update(formula=f.text, atributos_formula=f.attrib,
-                                    cache_presente=v is not None, valor_cache=valor)
+                                    cache_presente=cache is not None, valor_cache=cache)
                 if tipo == "s" and valor is not None:
                     if not valor.isdecimal() or int(valor) >= len(compartidas):
                         lectura.incidencia("indice_texto_invalido", lugar | {"celda": direccion})

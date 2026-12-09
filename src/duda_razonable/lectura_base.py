@@ -9,7 +9,7 @@
 #
 # FECHA CREACIÓN : 2026-12-09
 # ÚLTIMA REVISIÓN: 2026-12-09
-# VERSIÓN        : 0.1.0
+# VERSIÓN        : 0.1.1
 #
 # TAREA          : DEV-005
 # REQUERIMIENTOS : RF-06,09–11 (parcial)
@@ -24,6 +24,7 @@
 # -----------------------------------------------------------------------------
 # Fecha       Versión   Autor     Descripción
 # 2026-12-09  0.1.0     CODEX     Primera iteración ejecutable de E1.
+# 2026-12-09  0.1.1     CODEX     AUD005-01: cuota configurable del job por archivo.
 # =============================================================================
 """Tipos internos de la iteración E1 y lectura de imágenes en coordenadas de píxel."""
 
@@ -54,6 +55,7 @@ class Opciones:
     tesseract: Path | None = None
     tessdata: Path | None = None
     idiomas: str | None = None
+    max_memoria_mb: int = 1024
 
 
 class Incidencia(ValueError):

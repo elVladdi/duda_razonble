@@ -9,7 +9,7 @@
 #
 # FECHA CREACIÓN : 2026-12-09
 # ÚLTIMA REVISIÓN: 2026-12-09
-# VERSIÓN        : 0.1.0
+# VERSIÓN        : 0.1.1
 #
 # TAREA          : DEV-005
 # REQUERIMIENTOS : RF-06,09–11 (parcial)
@@ -24,6 +24,7 @@
 # -----------------------------------------------------------------------------
 # Fecha       Versión   Autor     Descripción
 # 2026-12-09  0.1.0     CODEX     Primera iteración ejecutable de E1.
+# 2026-12-09  0.1.1     CODEX     AUD005-01: contención Win32 del trabajador y sus descendientes.
 # =============================================================================
 """Ejecutar con python -m duda_razonable.lectura --documentos DIR --salida DIR_NUEVO.
 
@@ -33,6 +34,7 @@ Los informes y temporales son privados. El operador controla las ACL de Windows.
 """
 
 import codecs
+import ctypes
 import hashlib
 import json
 import multiprocessing
@@ -44,6 +46,7 @@ import tempfile
 import time
 from collections import Counter
 from dataclasses import replace
+from multiprocessing.synchronize import Event
 from pathlib import Path
 
 from duda_razonable import ingesta
@@ -97,6 +100,9 @@ def analizar(datos: bytes, opciones: Opciones, ocr: OCR | None = None) -> dict:
                 lectura.formato = "txt"
                 lectura.bloque("txt", {"byte_inicio": 0, "byte_fin_exclusivo": len(datos)},
                                texto=texto, codificacion=opciones.codificacion)
+    except MemoryError:
+        lectura.incidencia("limite_memoria", {})
+        estado = "limite"
     except UnicodeError:
         lectura.incidencia("contenido_o_codificacion_no_reconocidos", {})
         estado = "no_soportado" if lectura.formato == "desconocido" else "ilegible"
@@ -156,14 +162,109 @@ def copiar_bytes(ruta: Path, raiz: Path, limite: int) -> bytes:
     return datos
 
 
-def trabajador(datos: bytes, opciones: Opciones, destino: Path, plazo: float) -> None:
+class LimpiezaIncierta(OSError):
+    """Detiene el lote si no se certifica el fin del árbol de procesos."""
+
+
+class LimitesBasicos(ctypes.Structure):
+    """ABI de JOBOBJECT_BASIC_LIMIT_INFORMATION con tamaños nativos de puntero."""
+
+    _fields_ = [("tiempos", ctypes.c_int64 * 2), ("LimitFlags", ctypes.c_uint32),
+                ("min_ws", ctypes.c_size_t), ("max_ws", ctypes.c_size_t),
+                ("procesos", ctypes.c_uint32), ("afinidad", ctypes.c_size_t),
+                ("prioridad", ctypes.c_uint32), ("planificacion", ctypes.c_uint32)]
+
+
+class LimitesExtendidos(ctypes.Structure):
+    """Clase 9: límites básicos, seis contadores de E/S y cuatro SIZE_T de memoria."""
+
+    _fields_ = [("basicos", LimitesBasicos), ("io", ctypes.c_uint64 * 6),
+                ("memoria_proceso", ctypes.c_size_t), ("JobMemoryLimit", ctypes.c_size_t),
+                ("pico_proceso", ctypes.c_size_t), ("pico_job", ctypes.c_size_t)]
+
+
+class Contabilidad(ctypes.Structure):
+    """Clase 1: tiempos acumulados y contadores de procesos del job."""
+
+    _fields_ = [("tiempos", ctypes.c_int64 * 4), ("fallos_pagina", ctypes.c_uint32),
+                ("total", ctypes.c_uint32), ("activos", ctypes.c_uint32),
+                ("terminados", ctypes.c_uint32)]
+
+
+class JobWindows:
+    """Job anónimo por archivo con cuota de memoria compartida y cierre de descendientes."""
+
+    def __init__(self, mib: int) -> None:
+        """Configura el job antes del spawn. NULL en seguridad crea un handle no heredable."""
+        handle, ptr, dword = ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32
+        self.api = ctypes.WinDLL("kernel32", use_last_error=True)
+        for nombre, retorno, argumentos in (
+            ("CreateJobObjectW", handle, [ptr, ctypes.c_wchar_p]),
+            ("SetInformationJobObject", ctypes.c_int, [handle, ctypes.c_int, ptr, dword]),
+            ("AssignProcessToJobObject", ctypes.c_int, [handle, handle]),
+            ("TerminateJobObject", ctypes.c_int, [handle, dword]),
+            ("QueryInformationJobObject", ctypes.c_int, [handle, ctypes.c_int, ptr, dword,
+                                                         ctypes.POINTER(dword)]),
+            ("CloseHandle", ctypes.c_int, [handle]),
+        ):
+            funcion = getattr(self.api, nombre)
+            funcion.argtypes, funcion.restype = argumentos, retorno
+        if not 0 < mib <= sys.maxsize // 2**20:
+            raise ValueError("cuota de memoria inválida")
+        limites = LimitesExtendidos()
+        limites.basicos.LimitFlags = 0x200 | 0x2000  # JOB_MEMORY y KILL_ON_JOB_CLOSE; sin breakaway.
+        limites.JobMemoryLimit = mib * 2**20
+        self.handle = self.api.CreateJobObjectW(None, None)
+        if not self.handle:
+            raise OSError("creación del job fallida")
+        if not self.api.SetInformationJobObject(self.handle, 9, ctypes.byref(limites),
+                                                ctypes.sizeof(limites)):
+            self.cerrar()
+            raise OSError("configuración del job fallida")
+
+    def asignar(self, proceso: multiprocessing.Process) -> None:
+        """Asocia el handle del proceso spawn mientras su barrera sigue cerrada."""
+        if not self.api.AssignProcessToJobObject(self.handle, proceso.sentinel):
+            raise OSError("asignación al job fallida")
+
+    def cerrar(self) -> None:
+        """Libera el único handle de propiedad del supervisor."""
+        if not self.api.CloseHandle(self.handle):
+            raise LimpiezaIncierta("cierre del job no certificado")
+
+    def terminar(self) -> None:
+        """Termina incluso descendientes huérfanos y espera hasta cinco segundos a activos=0."""
+        try:
+            if not self.api.TerminateJobObject(self.handle, 1):
+                raise LimpiezaIncierta("terminación del job no certificada")
+            limite = time.monotonic() + 5
+            info = Contabilidad()
+            while True:
+                if not self.api.QueryInformationJobObject(self.handle, 1, ctypes.byref(info),
+                                                          ctypes.sizeof(info), None):
+                    raise LimpiezaIncierta("consulta del job fallida")
+                if not info.activos:
+                    return
+                if time.monotonic() >= limite:
+                    raise LimpiezaIncierta("job todavía activo")
+                time.sleep(0.01)
+        finally:
+            self.cerrar()
+
+
+def trabajador(datos: bytes, opciones: Opciones, destino: Path, plazo: float, barrera: Event) -> None:
     """Aísla diagnóstico nativo y serializa únicamente resultados en el temporal privado."""
     with open(os.devnull, "w") as silencio:
         for fd in (1, 2):
             os.dup2(silencio.fileno(), fd)
+        if not barrera.wait(max(0.0, plazo - time.monotonic())) or time.monotonic() >= plazo:
+            sys.exit(80)
         # El subproceso OCR recibe el presupuesto restante del analizador.
         restante = max(0.0, plazo - time.monotonic() - 0.2)
-        ingesta.escribir(destino, analizar(datos, replace(opciones, segundos=restante)))
+        try:
+            ingesta.escribir(destino, analizar(datos, replace(opciones, segundos=restante)))
+        except MemoryError:
+            sys.exit(81)
 
 
 def fallo(opciones: Opciones, causa: str, formato: str = "desconocido") -> dict:
@@ -175,25 +276,46 @@ def fallo(opciones: Opciones, causa: str, formato: str = "desconocido") -> dict:
 
 
 def aislado(datos: bytes, opciones: Opciones, salida: Path) -> dict:
-    """Impone el plazo incluso cuando una biblioteca nativa deja de responder."""
+    """Supervisa el plazo; en Windows impone además la cuota y limpieza de todo el job."""
     with tempfile.TemporaryDirectory(dir=salida) as temporal:
         archivo = Path(temporal) / "resultado.json"
         plazo = time.monotonic() + opciones.segundos
-        proceso = multiprocessing.get_context("spawn").Process(
-            target=trabajador, args=(datos, opciones, archivo, plazo))
-        proceso.start()
+        contexto = multiprocessing.get_context("spawn")
+        barrera = contexto.Event()
+        proceso = contexto.Process(target=trabajador, args=(datos, opciones, archivo, plazo, barrera))
+        job = None
         try:
+            try:
+                if os.name == "nt":
+                    job = JobWindows(opciones.max_memoria_mb)
+                proceso.start()
+                if job is not None:
+                    job.asignar(proceso)
+            except LimpiezaIncierta:
+                raise
+            except OSError:
+                return fallo(opciones, "contencion_no_disponible", clasificar(datos))
+            barrera.set()
             proceso.join(max(0.0, plazo - time.monotonic()))
-            if proceso.is_alive():
+            if proceso.is_alive() or proceso.exitcode == 80:
                 return fallo(opciones, "limite_tiempo", clasificar(datos))
+            if proceso.exitcode == 81:
+                return fallo(opciones, "limite_memoria", clasificar(datos))
             if proceso.exitcode or not archivo.is_file():
                 return fallo(opciones, "fallo_analizador", clasificar(datos))
             return json.loads(archivo.read_bytes())
         finally:
-            if proceso.is_alive():
-                proceso.kill()
-                proceso.join()
-            proceso.close()
+            try:
+                if job is not None:
+                    job.terminar()
+            finally:
+                if proceso.pid is not None:
+                    if proceso.is_alive():
+                        proceso.kill()
+                    proceso.join(5)
+                    if proceso.exitcode is None:
+                        raise LimpiezaIncierta("trabajador todavía activo")
+                proceso.close()
 
 
 def markdown(resultado: dict) -> str:
@@ -263,7 +385,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--salida", type=Path, required=True)
     pred = Opciones()
     for clave in ("max_bytes", "max_descomprimido", "max_paginas", "max_pixeles", "segundos",
-                  "min_caracteres"):
+                  "min_caracteres", "max_memoria_mb"):
         p.add_argument("--" + clave.replace("_", "-"), type=int, default=getattr(pred, clave))
     p.add_argument("--codificacion", default=pred.codificacion)
     p.add_argument("--tesseract", type=Path)
@@ -278,6 +400,9 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError
         codecs.lookup(opciones.codificacion)
         return ejecutar(documentos, salida, opciones)
+    except LimpiezaIncierta:
+        print("Lectura detenida: limpieza de procesos no certificada.", file=sys.stderr)
+        return 2
     except (ValueError, OSError, LookupError, OverflowError):
         print("Lectura detenida por parámetros, seguridad o acceso local.", file=sys.stderr)
         return 2

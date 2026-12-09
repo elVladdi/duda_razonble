@@ -9,7 +9,7 @@
 #
 # FECHA CREACIÓN : 2026-12-09
 # ÚLTIMA REVISIÓN: 2026-12-09
-# VERSIÓN        : 0.1.0
+# VERSIÓN        : 0.1.1
 #
 # TAREA          : DEV-005
 # REQUERIMIENTOS : RF-06,09–11 (parcial)
@@ -24,6 +24,7 @@
 # -----------------------------------------------------------------------------
 # Fecha       Versión   Autor     Descripción
 # 2026-12-09  0.1.0     CODEX     Primera iteración ejecutable de E1.
+# 2026-12-09  0.1.1     CODEX     Regresiones focalizadas de contención Win32 y localizadores OOXML.
 # =============================================================================
 """Pruebas focalizadas que también se pueden ejecutar con unittest discover."""
 
@@ -34,13 +35,15 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from importlib.util import find_spec
 from pathlib import Path
 from unittest.mock import patch
 
-from duda_razonable.lectura import aislado, analizar, main
+from duda_razonable.lectura import JobWindows, aislado, analizar, main, trabajador
 from duda_razonable.lectura_base import Opciones, Tesseract
 
 PIL = find_spec("PIL") is not None
@@ -105,6 +108,112 @@ class OCRSimulado:
         cajas = [[32, 64, 80, 78], [54, 306, 90, 327]] if imagen.width == 400 else [[0, 0, 1, 1]]
         return [dict(texto=t, caja=c, confianza=87.5, idioma="spa", orden=[1, 1, 1, i])
                 for i, (t, c) in enumerate(zip(["NATIVO", "002"], cajas), 1)]
+
+
+def trabajador_fixture(datos, opciones, destino, plazo, barrera):
+    """Reutiliza la barrera real; sustituye solo el analizador dentro del proceso spawn."""
+    def auxiliar(contenido, configuracion):
+        """Prueba una reserva acotada o inicia un descendiente Python inactivo."""
+        if contenido == b"memoria":
+            bytearray(128 * 2**20)
+        elif contenido.startswith(b"pids:"):
+            hijo = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+            marcador = Path(os.fsdecode(contenido[5:]))
+            temporal = marcador.with_suffix(".tmp")
+            temporal.write_text(f"{os.getpid()} {hijo.pid}", encoding="ascii")
+            temporal.rename(marcador)
+            hijo.wait()
+        return analizar(contenido, configuracion)
+
+    with patch("duda_razonable.lectura.analizar", auxiliar):
+        trabajador(datos, opciones, destino, plazo, barrera)
+
+
+class TestCorreccion01(unittest.TestCase):
+    """Regresiones nuevas de AUD005-01 y AUD005-02."""
+
+    @unittest.skipUnless(os.name == "nt", "requiere Job Object Win32")
+    def test_terminacion_del_arbol(self) -> None:
+        """Observa handles vivos de trabajador e hijo y comprueba ambos tras el plazo."""
+        import _winapi
+
+        with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(1) as ejecutor:
+            carpeta = Path(tmp)
+            pids = carpeta / "pids"
+            with patch("duda_razonable.lectura.trabajador", trabajador_fixture):
+                futuro = ejecutor.submit(aislado, b"pids:" + os.fsencode(pids),
+                                         Opciones(segundos=5), carpeta)
+                limite = time.monotonic() + 5
+                while not pids.exists() and not futuro.done() and time.monotonic() < limite:
+                    time.sleep(0.02)
+                self.assertTrue(pids.exists(), "el auxiliar no alcanzó la barrera abierta")
+                handles = []
+                try:
+                    for pid in pids.read_text(encoding="ascii").split():
+                        handle = _winapi.OpenProcess(0x00100000, False, int(pid))  # SYNCHRONIZE
+                        handles.append(handle)
+                        self.assertEqual(_winapi.WaitForSingleObject(handle, 0), 258)
+                    self.assertEqual(futuro.result(timeout=12)["incidencias"][0]["causa"], "limite_tiempo")
+                    for handle in handles:
+                        self.assertEqual(_winapi.WaitForSingleObject(handle, 0), 0)
+                finally:
+                    for handle in handles:
+                        _winapi.CloseHandle(handle)
+            self.assertEqual(list(carpeta.iterdir()), [pids])
+
+    @unittest.skipUnless(os.name == "nt", "requiere Job Object Win32")
+    def test_cuota_efectiva_y_siguiente_archivo(self) -> None:
+        """Una reserva de 128 MiB excede el job de 96 MiB; el archivo siguiente sí se lee."""
+        with tempfile.TemporaryDirectory() as tmp:
+            raiz, salida = Path(tmp) / "docs", Path(tmp) / "salida"
+            raiz.mkdir()
+            (raiz / "a").write_bytes(b"memoria")
+            (raiz / "b").write_bytes(b"siguiente")
+            with patch("duda_razonable.lectura.trabajador", trabajador_fixture):
+                codigo = main(["--documentos", str(raiz), "--salida", str(salida), "--max-memoria-mb", "96"])
+            self.assertEqual(codigo, 1)
+            primero = json.loads((salida / "000001.json").read_bytes())
+            self.assertEqual(primero["incidencias"][0]["causa"], "limite_memoria")
+            self.assertEqual(json.loads((salida / "000002.json").read_bytes())["estado"], "leido")
+
+    @unittest.skipUnless(os.name == "nt", "requiere Job Object Win32")
+    def test_asignacion_fallida(self) -> None:
+        """La denegación de asignación nunca abre el evento ni deja archivos temporales."""
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.object(JobWindows, "asignar", side_effect=OSError), \
+                    patch("multiprocessing.synchronize.Event.set") as abrir:
+                resultado = aislado(b"texto", Opciones(), Path(tmp))
+            abrir.assert_not_called()
+            self.assertEqual(resultado["incidencias"][0]["causa"], "contencion_no_disponible")
+            self.assertEqual(list(Path(tmp).iterdir()), [])
+
+    def test_posiciones_word(self) -> None:
+        """Conserva ordinal físico, columnas desplazadas y posición indeterminada."""
+        xml = (f'<w:document xmlns:w="{W}"><w:body><w:tbl><w:tr>'
+               '<w:trPr><w:gridBefore w:val="2"/></w:trPr>'
+               '<w:tc><w:tcPr><w:gridSpan w:val="3"/></w:tcPr><w:p><w:r><w:t>A</w:t></w:r></w:p></w:tc>'
+               '<w:tc><w:p><w:r><w:t>B</w:t></w:r></w:p></w:tc>'
+               '<w:tc><w:tcPr><w:gridSpan w:val="x"/></w:tcPr><w:p/></w:tc><w:tc><w:p/></w:tc>'
+               '</w:tr><w:tr><w:trPr><w:gridBefore w:val="-1"/></w:trPr><w:tc><w:p/></w:tc>'
+               '</w:tr></w:tbl></w:body></w:document>')
+        resultado = analizar(paquete("wordprocessingml.document.main+xml", "word/d.xml", xml, {}), Opciones())
+        parrafos = [b for b in resultado["bloques"] if b["metodo"] == "docx_parrafo"]
+        self.assertEqual([p["texto"] for p in parrafos], ["A", "B", "", "", ""])
+        self.assertEqual([(p["localizador"]["celda_fisica"], p["localizador"]["columna"])
+                          for p in parrafos], [(1, 3), (2, 6), (3, None), (4, None), (1, None)])
+
+    def test_cache_excel(self) -> None:
+        """Distingue ausencia, vacío numérico, texto literal, cero y cadena vacía explícita."""
+        libro = f'<workbook xmlns:r="{R}"><sheets><sheet name="Uno" r:id="a"/></sheets></workbook>'
+        hoja = ('<worksheet><sheetData><row><c><f>1</f></c><c><f>2</f><v/></c>'
+                '<c><f>3</f><v>3.00</v></c><c><f>4</f><v>0</v></c>'
+                '<c t="str"><f>5</f><v/></c></row></sheetData></worksheet>')
+        partes = {"xl/_rels/b.xml.rels": f'<Relationships><Relationship Id="a" Type="{R}/worksheet" '
+                  'Target="s.xml"/></Relationships>', "xl/s.xml": hoja}
+        r = analizar(paquete("spreadsheetml.sheet.main+xml", "xl/b.xml", libro, partes), Opciones())
+        self.assertEqual([(c["cache_presente"], c["valor_cache"]) for c in r["bloques"]
+                          if c["metodo"] == "xlsx_celda"],
+                         [(False, None), (False, None), (True, "3.00"), (True, "0"), (True, "")])
 
 
 class TestLectura(unittest.TestCase):
