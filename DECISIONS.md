@@ -22,6 +22,8 @@
 
 | ADR-015 | DEV-005 experimental incremental: todos los archivos, ejecución offline y licencias aptas para uso institucional; mantener MD/JSON, ajustar durante experimentación, no exigir umbrales previos, diferir integración; CODEX solo código/pruebas unitarias | Directriz y autorización de dirección 2026-12-09; no elige motor definitivo ni amplía a DEV-006 |
 
+| ADR-016 | CODEX exclusivamente código y pruebas unitarias focalizadas en entorno preparado; coordinación asume todo lo demás; si falta un recurso, CODEX informa y no lo investiga. Encargos pequeños y fin explícito | Directriz permanente de dirección 2026-12-09, reiterada tras consumo de cuota en DEV-005; prevalece sobre roles históricos, no elimina calidad ni auditoría |
+
 Aprobación de GOV-001 y DEV-001 por dirección: agents/tasks/DEV-001/approval.md. No constituye aprobación institucional de datos, modelos ni infraestructura. Deuda CI específica de PR #2 registrada para DEV-001A.
 
 Cada nueva decisión documenta contexto, opciones, razones, consecuencias, fecha, estado y aprobador. No inventar aprobaciones. No se seleccionó licencia, servicio LLM, infraestructura, modelo definitivo ni tamaño muestral.

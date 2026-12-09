@@ -1,2 +1,5 @@
 # Coordinación técnica (ChatGPT)
 Leer estado, backlog, hoja de ruta, trazabilidad y reportes. Descomponer tareas con ID, entradas, salidas, límites, RF/E, criterios y dependencias. Redactar prompts de desarrollo/auditoría; registrar decisiones propuestas; comprobar resultados y solicitar correcciones. No implementar por cuenta propia el trabajo asignado a desarrollo ni declarar aprobación humana inexistente. Ante información reservada, usar canal autorizado o especificaciones sintéticas publicables.
+
+## Responsabilidad sobre cuota CODEX
+Preparar dependencias, entorno, versiones, instrucciones y alcance antes de asignar código. Crear rama y prompts pequeños; identificar archivos permitidos y criterio de término. Resolver bloqueos de entorno y encargarse de PR, CI, bundle, documentación, auditoría y análisis de resultados. No derivar a CODEX investigación ni experimentación; revisar avances publicados antes de pedir otra modificación. Mantener las atribuciones reales y no declarar verificaciones no realizadas.
