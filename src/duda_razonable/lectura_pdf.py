@@ -9,7 +9,7 @@
 #
 # FECHA CREACIÓN : 2026-12-09
 # ÚLTIMA REVISIÓN: 2026-12-12
-# VERSIÓN        : 0.2.0
+# VERSIÓN        : 0.3.0
 #
 # TAREA          : DEV-005 / MVP-02
 # REQUERIMIENTOS : RF-06,09–11 (parcial)
@@ -18,13 +18,14 @@
 # ENTRADAS       : PDF en memoria y configuración de lectura.
 # SALIDAS        : Texto y tablas con página y cajas en puntos desde la esquina superior izquierda.
 # DEPENDENCIAS   : pdfplumber, pypdfium2, Pillow y adaptador OCR.
-# RESTRICCIONES  : Render local acotado y deduplicación espacial frente a palabras nativas.
+# RESTRICCIONES  : Render acotado; cobertura no verificada y conflictos explícitos.
 #
 # HISTORIAL DE MODIFICACIONES
 # -----------------------------------------------------------------------------
 # Fecha       Versión   Autor     Descripción
 # 2026-12-09  0.1.0     CODEX     Primera iteración ejecutable de E1.
 # 2026-12-12  0.2.0     CHATGPT   OCR regional, exclusiones explícitas y DPI acotado.
+# 2026-12-12  0.3.0     CHATGPT   AUDMVP02-01/02: cobertura y equivalencia conservadora.
 # =============================================================================
 """Combina evidencia nativa con OCR por página sin sustituir la transcripción nativa."""
 
@@ -69,45 +70,93 @@ def elegir_dpi(pagina, lectura: Lectura) -> int | None:
     return None
 
 
-def regiones_pdf(pagina, lectura: Lectura, nativas: list, escasa: bool, lugar: dict) -> list:
-    """Selecciona regiones sin descartar sellos solo por tener área reducida."""
+def registrar_region(lectura: Lectura, region: dict, causa: str, cobertura: str) -> None:
+    """Registra geometría original y revisión por exclusión o falta de examen."""
+    datos = {k: v for k, v in region.items() if k not in ("visible", "regla")}
+    datos.update(regla=region["regla"], causa_region=causa, cobertura=cobertura)
+    lectura.eventos_pdf.append(datos | {"evento": "region_omitida", "causa": causa})
+    if cobertura == "no_verificada":
+        lectura.incidencia("cobertura_pdf_no_verificada", datos)
+
+
+def regiones_pdf(pagina, lectura: Lectura, nativas: list, escasa: bool,
+                 lugar: dict, visible: tuple) -> list:
+    """Selecciona regiones y conserva exclusiones no comprobadas como incidencias."""
     o = lectura.opciones
-    if escasa:
-        return [(0, tuple(pagina.bbox))]
     regiones = []
     for n, objeto in enumerate(pagina.images, 1):
-        r = interseccion(caja(objeto), tuple(pagina.bbox))
-        causa = None
+        original = caja(objeto)
+        r = interseccion(original, visible)
+        fuente = objeto.get("srcsize")
+        region = lugar | {"region": n, "caja_pt": original, "caja_visible_pt": r,
+                          "dimensiones_fuente_px": fuente, "visible": r, "regla": "imagen"}
         if r is None:
-            causa = "fuera_pagina"
-        elif o.modo_ocr_pdf == "optimizado":
-            ancho, alto = objeto["srcsize"]
-            if r in [v for _, v in regiones]:
-                causa = "region_repetida"
-            # Una sola caja nativa cubre casi toda la imagen: no sumar áreas
-            # de palabras solapadas, ni asumir cobertura por mera intersección.
-            elif any((i := interseccion(r, w)) is not None and area(i) >= .95 * area(r)
-                     for w in nativas):
-                causa = "cobertura_nativa"
-            elif (max(r[2]-r[0], r[3]-r[1]) <= o.adorno_pt and
-                  max(ancho, alto) <= o.adorno_px):
-                causa = "adorno_pequeno_heuristico"
-        if causa:
-            lectura.eventos_pdf.append(lugar | {"region": n, "evento": "region_omitida", "causa": causa})
-        else:
-            regiones.append((n, r))
+            registrar_region(lectura, region, "fuera_pagina", "fuera_visible")
+            continue
+        if not escasa and o.modo_ocr_pdf == "optimizado":
+            if any((i := interseccion(r, w["caja_pt"])) is not None and area(i) >= .95 * area(r)
+                   for w in nativas):
+                region["regla"] = "cobertura_nativa"
+                registrar_region(lectura, region, "cobertura_nativa", "no_verificada")
+                continue
+            if (fuente and max(r[2]-r[0], r[3]-r[1]) <= o.adorno_pt
+                    and max(fuente) <= o.adorno_px):
+                region["regla"] = "adorno_pequeno_heuristico"
+                registrar_region(lectura, region, "adorno_pequeno_heuristico", "no_verificada")
+                continue
+        regiones.append(region)
+    if escasa:
+        regiones.insert(0, lugar | {"region": 0, "caja_pt": visible, "caja_visible_pt": visible,
+                                    "dimensiones_fuente_px": None, "visible": visible,
+                                    "regla": "texto_nativo_escaso"})
     return regiones
 
 
+def equivalentes(a: dict, b: dict) -> bool:
+    """Solo texto exactamente igual y solapamiento de al menos 80% de ambas cajas."""
+    i = interseccion(a["caja_pt"], b["caja_pt"])
+    return (i is not None and bool(a["texto"]) and a["texto"] == b["texto"]
+            and area(i) >= .8 * max(area(a["caja_pt"]), area(b["caja_pt"])))
+
+
+def conservar_palabra(lectura: Lectura, palabra: dict, punto: dict, rect: tuple,
+                      nativas: list, reconocidas: dict) -> None:
+    """No oculta contradicciones: conserva OCR y localiza las dos lecturas."""
+    actual = {"texto": palabra["texto"], "caja_pt": rect}
+    solapadas = [w for w in nativas if interseccion(rect, w["caja_pt"]) is not None]
+    conflictos = [w for w in solapadas if not equivalentes(actual, w)]
+    if conflictos:
+        lectura.incidencia("conflicto_ocr_nativo", punto | {"caja_pt": rect,
+                          "ocr": actual, "nativas": conflictos})
+    elif any(equivalentes(actual, w) for w in solapadas):
+        return
+    # No suprimir un conflicto nativo por otra observación OCR equivalente:
+    # la primera observación ya conserva el texto y las cajas en el artefacto.
+    previas = reconocidas.setdefault(palabra["texto"], [])
+    if any(equivalentes(actual, w) for w in previas):
+        return
+    previas.append(actual)
+    lectura.bloque("ocr", punto | {"caja_pt": list(rect)},
+                   **{k: v for k, v in palabra.items() if k != "caja"})
+
+
 def pagina_pdf(pagina, lectura: Lectura) -> None:
-    """Lee texto/tablas siempre y OCR completo o regional con límites y localizadores."""
+    """Lee texto/tablas y OCR; solo acredita examen de regiones realmente cubiertas."""
     lugar = {"pagina": pagina.page_number}
     o = lectura.opciones
     with lectura.medir("pdf_nativo"):
         texto = pagina.extract_text() or ""
+        nativas = []
         if texto:
-            lectura.bloque("pdf_nativo", lugar | {"caja_pt": pagina.bbox}, texto=texto)
-        nativas = [caja(p) for p in pagina.extract_words()] if texto else []
+            lectura.bloque("pdf_nativo", lugar | {"caja_pt": pagina.bbox},
+                           texto=texto, palabras=nativas)
+            try:
+                nativas.extend({"texto": w.get("text"), "caja_pt": caja(w)}
+                               for w in pagina.extract_words())
+            except MemoryError:
+                raise
+            except Exception:
+                lectura.incidencia("palabras_nativas_ilegibles", lugar)
     with lectura.medir("pdf_tabla"):
         try:
             for n, tabla in enumerate(pagina.find_tables(), 1):
@@ -118,82 +167,120 @@ def pagina_pdf(pagina, lectura: Lectura) -> None:
         except Exception:
             lectura.incidencia("tabla_ilegible", lugar)
     escasa = not texto.strip() or len(texto.strip()) < o.min_caracteres
-    regiones = regiones_pdf(pagina, lectura, nativas, escasa, lugar)
+    visible = interseccion(tuple(pagina.bbox), tuple(pagina.cropbox))
+    if visible is None:
+        lectura.incidencia("pagina_visible_invalida", lugar | {"caja_pt": pagina.bbox})
+        return
+    regiones = regiones_pdf(pagina, lectura, nativas, escasa, lugar, visible)
     if not regiones:
         lectura.eventos_pdf.append(lugar | {"evento": "pagina_omitida", "causa": "sin_region_elegible"})
         return
-    # Aun con DPI reducido, PDFium puede decodificar imágenes fuente completas.
-    # No renderizar si una de ellas excede el presupuesto.
-    for objeto in pagina.images:
-        ancho, alto = objeto["srcsize"]
-        if ancho * alto > o.max_pixeles:
-            lectura.incidencia("limite_pixeles", lugar | {"limite_pixeles": o.max_pixeles})
-            lectura.eventos_pdf.append(lugar | {"evento": "pagina_omitida", "causa": "imagen_fuente_excesiva"})
-            return
-    dpi = elegir_dpi(pagina, lectura)
-    if dpi is None:
-        lectura.incidencia("limite_pixeles", lugar | {"limite_pixeles": o.max_pixeles,
-                                                       "dpi_min_pdf": o.dpi_min_pdf})
-        lectura.eventos_pdf.append(lugar | {"evento": "pagina_omitida", "causa": "raster_excesivo"})
-        return
-    if dpi < o.dpi_pdf:
-        # Menor resolución puede perder caracteres: queda como lectura parcial.
-        lectura.incidencia("dpi_reducido", lugar | {"dpi": dpi, "dpi_solicitado": o.dpi_pdf})
-    with lectura.medir("pdf_render"):
-        vista = pagina.to_image(resolution=dpi)
-    x0, y0, x1, y1 = vista.bbox
-    with vista.original as imagen:
-        if imagen.width * imagen.height > o.max_pixeles:
-            lectura.incidencia("limite_pixeles", lugar | {"limite_pixeles": o.max_pixeles})
+    examinadas = {}
+    raster = None
+    pendientes = {r["region"]: "examen_no_finalizado" for r in regiones}
+    try:
+        # PDFium puede decodificar la imagen fuente completa incluso a DPI bajo.
+        for objeto in pagina.images:
+            fuente = objeto.get("srcsize")
+            if not fuente or fuente[0] * fuente[1] > o.max_pixeles:
+                lectura.incidencia("limite_pixeles", lugar | {"limite_pixeles": o.max_pixeles})
+                lectura.eventos_pdf.append(lugar | {"evento": "pagina_omitida", "causa": "imagen_fuente_excesiva"})
+                pendientes = dict.fromkeys(pendientes, "imagen_fuente_excesiva")
+                return
+        dpi = elegir_dpi(pagina, lectura)
+        if dpi is None:
+            lectura.incidencia("limite_pixeles", lugar | {"limite_pixeles": o.max_pixeles,
+                                                           "dpi_min_pdf": o.dpi_min_pdf})
             lectura.eventos_pdf.append(lugar | {"evento": "pagina_omitida", "causa": "raster_excesivo"})
+            pendientes = dict.fromkeys(pendientes, "raster_excesivo")
             return
-        sx, sy = (x1-x0)/imagen.width, (y1-y0)/imagen.height
-        lectura.eventos_pdf.append(lugar | {"evento": "pagina_ocr", "dpi": dpi,
-                                           "pixeles": [imagen.width, imagen.height]})
-        if o.modo_ocr_pdf == "original" or escasa:
-            tareas = [(0, (0, 0, imagen.width, imagen.height))]
-        else:
-            tareas = []
-            for n, r in regiones:
-                # Redondear hacia afuera y acotar al raster real. Mantener origen
-                # del recorte para transformar cada palabra a puntos de página.
-                a = max(0, math.floor((r[0]-x0)/sx))
-                b = max(0, math.floor((r[1]-y0)/sy))
-                c = min(imagen.width, math.ceil((r[2]-x0)/sx))
-                d = min(imagen.height, math.ceil((r[3]-y0)/sy))
-                if a < c and b < d:
-                    tareas.append((n, (a, b, c, d)))
+        if dpi < o.dpi_pdf:
+            lectura.incidencia("dpi_reducido", lugar | {"dpi": dpi, "dpi_solicitado": o.dpi_pdf})
+        with lectura.medir("pdf_render"):
+            vista = pagina.to_image(resolution=dpi)
+        x0, y0, x1, y1 = vista.bbox
+        raster = tuple(vista.bbox)
+        with vista.original as imagen:
+            if imagen.width * imagen.height > o.max_pixeles:
+                lectura.incidencia("limite_pixeles", lugar | {"limite_pixeles": o.max_pixeles})
+                pendientes = dict.fromkeys(pendientes, "raster_excesivo")
+                lectura.eventos_pdf.append(lugar | {"evento": "pagina_omitida", "causa": "raster_excesivo"})
+                return
+            sx, sy = (x1-x0)/imagen.width, (y1-y0)/imagen.height
+            lectura.eventos_pdf.append(lugar | {"evento": "pagina_ocr", "dpi": dpi,
+                                               "pixeles": [imagen.width, imagen.height]})
+            completa = o.modo_ocr_pdf == "original" or escasa
+            tareas = [(0, raster)] if completa else [(r["region"], r["visible"]) for r in regiones]
+            reconocidas = {}
+            vistas = set()
+            for n, r in tareas:
+                if not completa and r in vistas:
+                    # El duplicado se resuelve al final según examen efectivo.
+                    continue
+                vistas.add(r)
+                recortada = interseccion(r, raster)
+                if recortada is None:
+                    pendientes[n] = "fuera_raster"
+                    continue
+                a = max(0, math.floor((recortada[0]-x0)/sx))
+                b = max(0, math.floor((recortada[1]-y0)/sy))
+                c = min(imagen.width, math.ceil((recortada[2]-x0)/sx))
+                d = min(imagen.height, math.ceil((recortada[3]-y0)/sy))
+                if not (a < c and b < d):
+                    pendientes[n] = "fuera_raster"
+                    continue
+                punto = lugar | {"region": n, "dpi": dpi}
+                lectura.eventos_pdf.append(punto | {"evento": "region_ocr"})
+                antes = len(lectura.incidencias)
+                if completa:
+                    palabras = lectura.reconocer(imagen, punto)
                 else:
-                    lectura.eventos_pdf.append(lugar | {"region": n, "evento": "region_omitida",
-                                                        "causa": "fuera_raster"})
-        reconocidas = {}
-        for n, (a, b, c, d) in tareas:
-            punto = lugar | {"region": n}
-            lectura.eventos_pdf.append(punto | {"evento": "region_ocr", "dpi": dpi})
-            if n == 0:
-                palabras = lectura.reconocer(imagen, punto)
-            else:
-                with lectura.medir("pdf_render"):
-                    recorte = imagen.crop((a, b, c, d))
-                with recorte:
-                    palabras = lectura.reconocer(recorte, punto)
-            for palabra in palabras:
-                i, j, k, l = palabra["caja"]
-                rect = [x0+(a+i)*sx, y0+(b+j)*sy, x0+(a+k)*sx, y0+(b+l)*sy]
-                if any(centro_dentro(rect, w) for w in nativas):
-                    continue
-                if not escasa and not any(centro_dentro(rect, r) for _, r in regiones):
-                    continue
-                # Regiones solapadas pueden devolver la misma palabra. No
-                # eliminar lecturas distintas que se contradigan.
-                if any((i := interseccion(tuple(rect), w)) is not None
-                       and area(i) >= .8 * min(area(tuple(rect)), area(w)) for w in reconocidas.get(palabra["texto"], [])):
-                    continue
-                reconocidas.setdefault(palabra["texto"], []).append(tuple(rect))
-                lectura.bloque("ocr", punto | {"caja_pt": rect, "dpi": dpi},
-                               **{k: v for k, v in palabra.items() if k != "caja"})
-    if not tareas:
-        lectura.incidencia("regiones_fuera_raster", lugar)
+                    with lectura.medir("pdf_render"):
+                        recorte = imagen.crop((a, b, c, d))
+                    with recorte:
+                        palabras = lectura.reconocer(recorte, punto)
+                # Examen efectivo no significa fidelidad certificada. Un OCR
+                # fallido o sin texto no acredita el duplicado ni la cobertura.
+                reconocido = bool(palabras) and len(lectura.incidencias) == antes
+                if not reconocido:
+                    if completa:
+                        pendientes = dict.fromkeys(pendientes, "ocr_sin_examen_acreditado")
+                    else:
+                        pendientes[n] = "ocr_sin_examen_acreditado"
+                for palabra in palabras:
+                    i, j, k, l = palabra["caja"]
+                    rect = (x0+(a+i)*sx, y0+(b+j)*sy, x0+(a+k)*sx, y0+(b+l)*sy)
+                    if interseccion(rect, visible) is not None:
+                        conservar_palabra(lectura, palabra, punto, rect, nativas, reconocidas)
+                if reconocido:
+                    examinadas[r] = (n, recortada)
+    finally:
+        for region in regiones:
+            n, r = region["region"], region["visible"]
+            # Un raster completo examinado puede cubrir varias imágenes;
+            # un recorte regional solo acredita geometría idéntica.
+            examen = examinadas.get(raster) if o.modo_ocr_pdf == "original" or escasa else examinadas.get(r)
+            if examen and interseccion(r, examen[1]) == r:
+                if n != examen[0] and not (o.modo_ocr_pdf == "original" or escasa):
+                    registrar_region(lectura, region | {"region_examinada": examen[0], "regla": "geometria_duplicada"},
+                                     "region_repetida", "examinada_equivalente_geometrica")
+                else:
+                    lectura.eventos_pdf.append({k: v for k, v in region.items() if k != "visible"}
+                                               | {"evento": "region_examinada", "cobertura": "examinada"})
+                continue
+            causa = pendientes[n]
+            if examen:
+                causa = "recorte_incompleto" if interseccion(r, examen[1]) else "fuera_raster"
+            elif causa == "examen_no_finalizado" and any(
+                    otra["region"] < n and otra["visible"] == r for otra in regiones):
+                causa = "duplicado_no_examinado"
+            if causa == "duplicado_no_examinado":
+                region = region | {"regla": "geometria_duplicada"}
+            elif causa in ("fuera_raster", "recorte_incompleto"):
+                region = region | {"regla": "recorte_raster"}
+            elif causa in ("imagen_fuente_excesiva", "raster_excesivo"):
+                region = region | {"regla": "limite_render"}
+            registrar_region(lectura, region, causa, "no_verificada")
 
 
 def leer_pdf(datos: bytes, lectura: Lectura) -> str | None:

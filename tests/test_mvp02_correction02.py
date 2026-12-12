@@ -7,7 +7,7 @@
 # DESARROLLO     : CHATGPT
 # FECHA CREACIÓN : 2026-12-12
 # ÚLTIMA REVISIÓN: 2026-12-12
-# VERSIÓN        : 0.1.1
+# VERSIÓN        : 0.1.2
 # TAREA          : MVP-02 corrección 02
 # REQUERIMIENTOS : RF-06,09–11 (parcial)
 # EXPERIMENTO    : E1
@@ -20,6 +20,7 @@
 # Fecha       Versión   Autor     Descripción
 # 2026-12-12  0.1.0     CHATGPT   Pruebas exclusivas de las cinco mejoras.
 # 2026-12-12  0.1.1     CHATGPT   Cotejo de tiempos por formato compatibles.
+# 2026-12-12  0.1.2     CHATGPT   AUDMVP02-01/02: aserciones de cobertura revisadas.
 # =============================================================================
 """Prueba la lógica de PDF con adaptadores y el lector TXT existente con proceso aislado."""
 
@@ -143,7 +144,7 @@ class PruebasCorreccion02(unittest.TestCase):
         """Evita raster si solo hay adornos/cobertura; original sigue seleccionable."""
         texto = "Texto nativo suficiente para la prueba"
         imagenes = [objeto((12, 22, 20, 30), (24, 24)), objeto((50, 50, 60, 60))]
-        palabras = [objeto((49, 49, 61, 61))]
+        palabras = [objeto((49, 49, 61, 61)) | {"text": "100"}]
         pagina = Pagina(texto, imagenes, palabras)
         ocr = OCR()
         lector = lectura_base.Lectura(lectura.Opciones(), ocr)
@@ -153,6 +154,13 @@ class PruebasCorreccion02(unittest.TestCase):
         self.assertEqual(ocr.llamadas, [])
         self.assertEqual({e["causa"] for e in lector.eventos_pdf},
                          {"adorno_pequeno_heuristico", "cobertura_nativa", "sin_region_elegible"})
+        self.assertEqual(lector.resultado()["estado"], "parcial")
+        self.assertEqual(len(lector.incidencias), 2)
+        for incidencia, imagen in zip(lector.incidencias, imagenes):
+            self.assertEqual(incidencia["causa"], "cobertura_pdf_no_verificada")
+            self.assertEqual(incidencia["localizador"]["caja_pt"], lectura_pdf.caja(imagen))
+            self.assertEqual(incidencia["localizador"]["dimensiones_fuente_px"], imagen["srcsize"])
+            self.assertEqual(incidencia["localizador"]["pagina"], 1)
         lector = lectura_base.Lectura(lectura.Opciones(modo_ocr_pdf="original"), ocr)
         lectura_pdf.pagina_pdf(pagina, lector)
         self.assertEqual(pagina.render, [144])
@@ -171,7 +179,10 @@ class PruebasCorreccion02(unittest.TestCase):
         bloque = lector.bloques[-1]
         self.assertEqual(bloque["localizador"]["caja_pt"], [31, 42, 33, 44])
         self.assertEqual(bloque["localizador"]["region"], 1)
-        self.assertTrue(any(e.get("causa") == "region_repetida" for e in lector.eventos_pdf))
+        self.assertTrue(any(e.get("causa") == "region_repetida" and
+                            e["cobertura"] == "examinada_equivalente_geometrica"
+                            for e in lector.eventos_pdf))
+        self.assertEqual(lector.resultado()["estado"], "leido")
         pagina = Pagina(None, [])
         ocr = OCR()
         lector = lectura_base.Lectura(lectura.Opciones(), ocr)

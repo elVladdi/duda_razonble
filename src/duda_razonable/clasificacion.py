@@ -6,8 +6,8 @@
 # AUTOR          : Vladmir Molleapasa
 # DESARROLLO     : CHATGPT
 # FECHA CREACIÓN : 2026-12-09
-# ÚLTIMA REVISIÓN: 2026-12-09
-# VERSIÓN        : 0.1.0
+# ÚLTIMA REVISIÓN: 2026-12-12
+# VERSIÓN        : 0.2.0
 # TAREA          : MVP-02
 # REQUERIMIENTOS : RF-07–08 (parcial)
 # EXPERIMENTO    : E2
@@ -19,6 +19,7 @@
 # -----------------------------------------------------------------------------
 # Fecha       Versión   Autor     Descripción
 # 2026-12-09  0.1.0     CHATGPT   Primera alternativa experimental basada en reglas.
+# 2026-12-12  0.2.0     CHATGPT   AUDMVP02-03: relación contigua identificada, no etiqueta explícita.
 # =============================================================================
 """Clasifica por unidad observada de E1; no decide límites documentales definitivos."""
 
@@ -57,12 +58,12 @@ def lineas(lectura: dict, indices: list[int]) -> list[dict]:
             if isinstance(fila, list):
                 valores = [str(v) if v is not None else "" for v in fila]
                 if len(valores) >= 2:
-                    # Una pareja etiqueta/valor de tabla se representa sin inferir columnas.
+                    # La cadena es candidata, no separador observado en el original.
                     for j in range(0, len(valores) - 1, 2):
                         if valores[j].strip() and valores[j + 1].strip():
                             salida.append({"texto": valores[j] + ": " + valores[j + 1],
                                            "evidencias": [evidencia | {"fila_tabla": n, "columnas": [j + 1, j + 2]}],
-                                           "original": valores[j:j + 2]})
+                                           "original": valores[j:j + 2], "relacion": "adyacencia"})
     # Las celdas Excel se asocian únicamente a la celda inmediatamente a la derecha;
     # no se interpretan fórmulas ni números de índice de cadenas compartidas.
     celdas = {}
@@ -89,7 +90,8 @@ def lineas(lectura: dict, indices: list[int]) -> list[dict]:
             siguiente = celdas.get(letras + m[2])
             if siguiente:
                 salida.append({"texto": valor + ": " + siguiente[0],
-                               "evidencias": [evidencia, siguiente[1]], "original": [valor, siguiente[0]]})
+                               "evidencias": [evidencia, siguiente[1]], "original": [valor, siguiente[0]],
+                               "relacion": "adyacencia"})
     for grupo in ocr.values():
         grupo.sort(key=lambda x: x[0])
         salida.append({"texto": " ".join(x[1] for x in grupo),
