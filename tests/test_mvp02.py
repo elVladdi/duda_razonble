@@ -6,8 +6,8 @@
 # AUTOR          : Vladmir Molleapasa
 # DESARROLLO     : CHATGPT
 # FECHA CREACIÓN : 2026-12-09
-# ÚLTIMA REVISIÓN: 2026-12-09
-# VERSIÓN        : 0.1.0
+# ÚLTIMA REVISIÓN: 2026-12-12
+# VERSIÓN        : 0.2.0
 # TAREA          : MVP-02
 # REQUERIMIENTOS : RF-07–08,12–16,47 (parcial)
 # EXPERIMENTO    : E2–E4
@@ -19,15 +19,19 @@
 # -----------------------------------------------------------------------------
 # Fecha       Versión   Autor     Descripción
 # 2026-12-09  0.1.0     CHATGPT   Primera alternativa experimental basada en reglas.
+# 2026-12-12  0.2.0     CHATGPT   Pruebas focalizadas de lote y procedencia.
 # =============================================================================
 """Pruebas focalizadas del bloque 02; no repiten E1 ni procesan expedientes reales."""
 
 import hashlib
+import io
 import json
 import runpy
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
 from duda_razonable import clasificacion, extraccion, validacion
 
@@ -120,7 +124,7 @@ def comprobar_coincidencias_no_fusion() -> None:
 
 def comprobar_flujo(tmp_path: Path) -> None:
     """Conecta JSON E1 mínimo con E2/E3/E4 y rechaza alteración y solapamiento."""
-    ejecutar = runpy.run_path(str(Path(__file__).resolve().parents[1] / "experimento.py"))["ejecutar"]
+    etapa02 = runpy.run_path(str(Path(__file__).resolve().parents[1] / "experimento.py"))["etapa02"]
     e1 = tmp_path / "e1"
     e1.mkdir()
     (e1 / "000001.json").write_text(json.dumps(lectura_minima("Factura comercial\nMonto: 2")), encoding="utf-8")
@@ -128,18 +132,21 @@ def comprobar_flujo(tmp_path: Path) -> None:
     (e1 / "resumen.json").write_text(json.dumps({"archivos": 1, "por_estado": {"leido": 1}}), encoding="utf-8")
     destino = tmp_path / "salida"
     antes = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in e1.iterdir()}
-    assert ejecutar({"etapa": "bloque02", "e1": str(e1), "salida": str(destino), "catalogo": CATALOGO}) == 1
+    destino.mkdir()
+    assert etapa02("e2", {"e1": e1}, destino / "e2", CATALOGO) == 0
+    assert etapa02("e3", {"e1": e1, "e2": destino / "e2"}, destino / "e3", CATALOGO) == 1
+    assert etapa02("e4", {"e3": destino / "e3"}, destino / "e4", {}) == 1
     assert (destino / "e3" / "000001.md").is_file()
     assert (destino / "e4" / "coincidencias.json").is_file()
     assert antes == {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in e1.iterdir()}
     with unittest.TestCase().assertRaises(ValueError):
-        ejecutar({"etapa": "e2", "e1": str(e1), "salida": str(e1 / "interna"), "catalogo": CATALOGO})
+        etapa02("e2", {"e1": e1}, e1 / "interna", CATALOGO)
     assert not (e1 / "interna").exists()
     p = destino / "e2" / "000001.json"
     p.write_bytes(p.read_bytes() + b" ")
     con = tmp_path / "rechazada"
     with unittest.TestCase().assertRaises(ValueError):
-        ejecutar({"etapa": "e3", "e1": str(e1), "e2": str(destino / "e2"), "salida": str(con), "catalogo": CATALOGO})
+        etapa02("e3", {"e1": e1, "e2": destino / "e2"}, con, CATALOGO)
     assert not con.exists()
 
 
@@ -170,6 +177,112 @@ class PruebasMVP(unittest.TestCase):
         """Prueba integración sobre carpeta temporal externa."""
         with tempfile.TemporaryDirectory() as temporal:
             comprobar_flujo(Path(temporal))
+
+
+class PruebasCorreccion01(unittest.TestCase):
+    """Solo el delta masivo; E1 se usa como motor existente, sin repetir sus pruebas."""
+
+    def setUp(self) -> None:
+        """Crea dos carpetas mínimas y configuración de cola reutilizable."""
+        temporal = tempfile.TemporaryDirectory()
+        self.addCleanup(temporal.cleanup)
+        self.raiz = Path(temporal.name).resolve()
+        self.procesados = self.raiz / "cola" / "Procesados"
+        self.resultados = self.raiz / "resultados"
+        self.procesados.mkdir(parents=True)
+        self.resultados.mkdir()
+        self.nombres = ["Caso con espacios", "Caso-B"]
+        for n, nombre in enumerate(self.nombres, 1):
+            sub = self.procesados / nombre / "sub"
+            sub.mkdir(parents=True)
+            (sub / "a.txt").write_text(f"Factura comercial\nMonto: {n}\nMoneda: USD", encoding="utf-8")
+        self.modulo = runpy.run_path(str(Path(__file__).resolve().parents[1] / "experimento.py"))
+        self.config = {"entrada": str(self.procesados.parent), "resultados": str(self.resultados),
+                       "catalogo": CATALOGO}
+        self.base = self.resultados / "MVP" / "expedientes"
+
+    def lote(self, etapa: str) -> dict:
+        """Ejecuta el lote y comprueba que consola solo contiene los cuatro conteos."""
+        salida = io.StringIO()
+        with redirect_stdout(salida):
+            codigo = self.modulo["ejecutar"](self.config | {"etapa": etapa})
+        conteos = json.loads(salida.getvalue())
+        self.assertEqual(set(conteos), {"completados", "parciales", "omitidos", "fallidos"})
+        self.assertEqual(codigo, int(any(conteos[k] for k in ("parciales", "omitidos", "fallidos"))))
+        lotes = self.resultados / "MVP" / "lotes"
+        ultimo = json.loads(sorted(lotes.glob("*.json"))[-1].read_text(encoding="utf-8"))
+        self.assertEqual(ultimo["conteos"], conteos)
+        return ultimo
+
+    def marca(self, nombre: str, etapa: str, lote: dict) -> dict:
+        """Lee la marca privada de una etapa de la corrida indicada."""
+        ruta = self.base / nombre / etapa / lote["corrida"] / "corrida.json"
+        return json.loads(ruta.read_text(encoding="utf-8"))
+
+    def test_procedencia_y_repeticion(self) -> None:
+        """E3 usa el E1 exacto, E4 no mezcla casos y F5 no sobrescribe resultados."""
+        a = self.lote("e1")
+        self.assertEqual(a["conteos"]["completados"], 2)
+        e2 = self.lote("e2")
+        viejos = {}
+        for nombre in self.nombres:
+            p = self.base / nombre / "e1" / a["corrida"] / "datos" / "000001.json"
+            viejos[p] = p.read_bytes()
+            self.assertEqual(self.marca(nombre, "e2", e2)["entradas"]["e1"], a["corrida"])
+        b = self.lote("e1")
+        self.assertNotEqual(a["corrida"], b["corrida"])
+        # Una corrida sin marca, aunque más reciente, no se utiliza.
+        incompleta = self.base / self.nombres[0] / "e2" / "99991231T235959999999Z-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        incompleta.mkdir()
+        e3 = self.lote("e3")
+        e4 = self.lote("e4")
+        for n, nombre in enumerate(self.nombres, 1):
+            self.assertEqual(self.marca(nombre, "e3", e3)["entradas"], {"e2": e2["corrida"], "e1": a["corrida"]})
+            self.assertEqual(self.marca(nombre, "e4", e4)["entradas"]["e3"], e3["corrida"])
+            p = self.base / nombre / "e4" / e4["corrida"] / "datos" / "000001.json"
+            documento = json.loads(p.read_text(encoding="utf-8"))
+            self.assertEqual(documento["registros"][0]["campos"]["monto"]["original"], str(n))
+        bloque = self.lote("bloque02")
+        for nombre in self.nombres:
+            self.assertEqual(self.marca(nombre, "e2", bloque)["entradas"]["e1"], b["corrida"])
+            self.assertEqual(self.marca(nombre, "e3", bloque)["entradas"]["e2"], bloque["corrida"])
+            self.assertEqual(self.marca(nombre, "e4", bloque)["entradas"]["e3"], bloque["corrida"])
+        self.assertTrue(all(p.read_bytes() == datos for p, datos in viejos.items()))
+        self.assertTrue(all((self.procesados / n / "sub" / "a.txt").is_file() for n in self.nombres))
+
+    def test_omision_y_fallo_contenido(self) -> None:
+        """Un fallo E1 no impide el otro caso; E2 omite insumo ausente y no lo relanza."""
+        lector = self.modulo["lectura"]
+        original = lector.ejecutar
+
+        def fallar(caso: Path, destino: Path, opciones: object) -> int:
+            """Simula fallo contenido antes de emitir la marca de finalización."""
+            if caso.name == self.nombres[0]:
+                raise OSError("fixture")
+            return original(caso, destino, opciones)
+
+        with patch.object(lector, "ejecutar", side_effect=fallar):
+            lote = self.lote("e1")
+        self.assertEqual(lote["conteos"]["fallidos"], 1)
+        self.assertEqual(lote["conteos"]["completados"], 1)
+        self.assertFalse((self.base / self.nombres[0] / "e1" / lote["corrida"] / "corrida.json").exists())
+        with patch.object(lector, "ejecutar", side_effect=AssertionError("no relanzar E1")):
+            e2 = self.lote("e2")
+        self.assertEqual(e2["conteos"]["omitidos"], 1)
+        self.assertEqual(e2["conteos"]["completados"], 1)
+        self.assertEqual(self.marca(self.nombres[1], "e2", e2)["entradas"]["e1"], lote["corrida"])
+
+    def test_integridad_y_raices(self) -> None:
+        """Rechaza una entrada E1 alterada sin afectar al vecino y detiene raíz solapada."""
+        e1 = self.lote("e1")
+        p = self.base / self.nombres[0] / "e1" / e1["corrida"] / "datos" / "000001.json"
+        p.write_bytes(p.read_bytes() + b" ")
+        e2 = self.lote("e2")
+        self.assertEqual(e2["conteos"]["fallidos"], 1)
+        self.assertEqual(e2["conteos"]["completados"], 1)
+        self.assertFalse((self.base / self.nombres[0] / "e2" / e2["corrida"] / "corrida.json").exists())
+        with self.assertRaises(ValueError):
+            self.modulo["ejecutar"](self.config | {"etapa": "e1", "resultados": str(self.procesados)})
 
 
 if __name__ == "__main__":
