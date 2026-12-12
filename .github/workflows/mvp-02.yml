@@ -7,7 +7,7 @@
 # DESARROLLO     : CHATGPT
 # FECHA CREACIÓN : 2026-12-09
 # ÚLTIMA REVISIÓN: 2026-12-12
-# VERSIÓN        : 0.1.5
+# VERSIÓN        : 0.1.6
 # TAREA          : MVP-02
 # REQUERIMIENTOS : RF-07–08,12–16,47 (parcial)
 # EXPERIMENTO    : E2–E4
@@ -24,6 +24,7 @@
 # 2026-12-12  0.1.3     CHATGPT   Pruebas focalizadas de corrección 02, sin instalar PDF/OCR.
 # 2026-12-12  0.1.4     CHATGPT   AUDMVP02-01/02/03 y regresiones directamente afectadas.
 # 2026-12-12  0.1.5     CHATGPT   Mejoras 6–10 y regresiones afectadas.
+# 2026-12-12  0.1.6     CHATGPT   Solo AUDMVP02-04 y dos regresiones directas.
 # =============================================================================
 name: MVP-02 focalizado
 on:
@@ -38,6 +39,7 @@ on:
       - 'tests/test_mvp02_correction02.py'
       - 'tests/test_mvp02_correction03.py'
       - 'tests/test_mvp02_correction04.py'
+      - 'tests/test_mvp02_correction05.py'
       - 'src/duda_razonable/artefactos.py'
       - 'src/duda_razonable/cola.py'
       - 'src/duda_razonable/lectura.py'
@@ -69,7 +71,6 @@ jobs:
           $meta = Join-Path $env:RUNNER_TEMP 'mvp-meta'
           py -3.11 -c "import sys,tomllib; from pathlib import Path; p=tomllib.loads(Path('pyproject.toml').read_text(encoding='utf-8'))['project']; d=Path(sys.argv[1])/('duda_razonable-'+p['version']+'.dist-info'); d.mkdir(parents=True); (d/'METADATA').write_text('Name: '+p['name']+'\nVersion: '+p['version']+'\n',encoding='utf-8')" $meta
           $env:PYTHONPATH = "src;$meta"
-          py -3.11 -m unittest discover -s tests -p test_mvp02_correction04.py -v
-          py -3.11 -m unittest discover -s tests -p test_mvp02_correction03.py -k test_cobertura -k test_conflicto -k test_duplicado -k test_propagacion -v
-          py -3.11 -m unittest discover -s tests -p test_mvp02_correction02.py -k test_pdf -k test_lote_log -v
-          py -3.11 -m unittest discover -s tests -p test_mvp02.py -k PruebasCorreccion01 -v
+          py -3.11 -m unittest discover -s tests -p test_mvp02_correction05.py -v
+          py -3.11 -m unittest discover -s tests -p test_mvp02_correction04.py -k test_geometria_contexto_y_discrepancia -v
+          py -3.11 -m unittest discover -s tests -p test_mvp02_correction03.py -k test_conflicto_ocr_nativo_ambos_modos -v

@@ -7,7 +7,7 @@
 # DESARROLLO     : CHATGPT
 # FECHA CREACIÓN : 2026-12-12
 # ÚLTIMA REVISIÓN: 2026-12-12
-# VERSIÓN        : 0.1.0
+# VERSIÓN        : 0.1.1
 # TAREA          : MVP-02 corrección 04
 # REQUERIMIENTOS : RF-01–16,47 (parcial)
 # EXPERIMENTO    : E1–E4
@@ -19,6 +19,7 @@
 # -----------------------------------------------------------------------------
 # Fecha       Versión   Autor     Descripción
 # 2026-12-12  0.1.0     CHATGPT   Pruebas de cinco mejoras.
+# 2026-12-12  0.1.1     CHATGPT   AUDMVP02-04: segmentación conserva prioridad material.
 # =============================================================================
 """Verifica exclusivamente mejoras 6–10 con entradas ficticias mínimas."""
 
@@ -234,7 +235,12 @@ class PruebasCorreccion04(unittest.TestCase):
             self.assertEqual(lector.relaciones_ocr[0]["categoria"], "equivalencia_textual")
             self.assertEqual(lector.relaciones_ocr[0]["ocr"]["confianza"], 90)
             categorias = {i["localizador"].get("categoria_discrepancia") for i in lector.incidencias}
-            self.assertTrue({"material", "segmentacion", "linea_desplazada"} <= categorias)
+            self.assertTrue({"material", "linea_desplazada"} <= categorias)
+            segmentadas = [i["localizador"] for i in lector.incidencias
+                           if i["localizador"].get("relacion_discrepancia") == "segmentacion"]
+            self.assertEqual(len(segmentadas), 1)
+            self.assertEqual(segmentadas[0]["categoria_discrepancia"], "material")
+            self.assertEqual([w["texto"] for w in segmentadas[0]["nativas"]], ["nota", "fiscal"])
             self.assertEqual(lector.resultado()["estado"], "parcial")
 
     def test_fondo_y_revision_agrupada(self) -> None:

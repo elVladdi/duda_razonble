@@ -9,7 +9,7 @@
 #
 # FECHA CREACIÓN : 2026-12-09
 # ÚLTIMA REVISIÓN: 2026-12-12
-# VERSIÓN        : 0.4.0
+# VERSIÓN        : 0.4.1
 #
 # TAREA          : DEV-005 / MVP-02
 # REQUERIMIENTOS : RF-06,09–11 (parcial)
@@ -27,13 +27,12 @@
 # 2026-12-12  0.2.0     CHATGPT   OCR regional, exclusiones explícitas y DPI acotado.
 # 2026-12-12  0.3.0     CHATGPT   AUDMVP02-01/02: cobertura y equivalencia conservadora.
 # 2026-12-12  0.4.0     CHATGPT   Correspondencia local y fondo candidato explícito.
+# 2026-12-12  0.4.1     CHATGPT   AUDMVP02-04: prioridad conservadora de diferencias literales.
 # =============================================================================
 """Combina evidencia nativa con OCR por página sin sustituir la transcripción nativa."""
 
 import io
 import math
-import unicodedata
-from difflib import SequenceMatcher
 
 from duda_razonable.lectura_base import Lectura
 
@@ -151,14 +150,6 @@ def misma_linea(a: tuple, b: tuple) -> bool:
     return abs(y-v) <= .6*max(h, k)
 
 
-def letras(texto: str | None) -> str:
-    """Normalización auxiliar solo alfabética; nunca acredita igualdad de cifras."""
-    if not texto or not texto.isalpha():
-        return ""
-    return "".join(c for c in unicodedata.normalize("NFD", texto.casefold())
-                   if not unicodedata.combining(c))
-
-
 def union(a: tuple, b: tuple) -> tuple:
     """Rectángulo que contiene dos palabras vecinas."""
     return (min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3]))
@@ -214,16 +205,10 @@ def conservar_palabra(lectura: Lectura, palabra: dict, punto: dict, rect: tuple,
         relacion, candidatas = "segmentacion", partes
     elif cercanas and cercanas[0][0] >= .65 and (len(cercanas) == 1 or cercanas[0][0]-cercanas[1][0] >= .2):
         w = cercanas[0][1]
-        t, u = letras(actual["texto"]), letras(w["texto"])
         candidatas = [w]
-        if actual["texto"] == w["texto"]:
-            relacion = "geometria_ambigua"
-        elif t and u and t == u:
-            relacion = "tipografica"
-        elif t and u and min(len(t), len(u)) >= 4 and SequenceMatcher(None, t, u, autojunk=False).ratio() >= .8:
-            relacion = "reconocimiento_probable"
-        else:
-            relacion = "material"
+        # Un token alfabético también puede ser una referencia. No se
+        # acredita su carácter lingüístico por similitud, caja o tildes.
+        relacion = "geometria_ambigua" if actual["texto"] == w["texto"] else "material"
     elif solapadas:
         relacion, candidatas = "correspondencia_ambigua", solapadas
     else:
@@ -246,9 +231,15 @@ def conservar_palabra(lectura: Lectura, palabra: dict, punto: dict, rect: tuple,
                     relacion, candidatas = "linea_desplazada", proximas
                     break
     if relacion:
+        # Una segmentación puede cambiar literalmente un identificador.
+        # Conservar su relación, pero darle prioridad material sin afirmar
+        # que exista contradicción comercial ni que una fuente sea correcta.
+        categoria = "material" if relacion == "segmentacion" else relacion
         evidencia = punto | {"caja_pt": rect, "ocr": actual, "nativas": candidatas,
-                             "categoria_discrepancia": relacion}
-        # Mantener incidencias, incluso si son probables diferencias tipográficas.
+                             "categoria_discrepancia": categoria}
+        if relacion == "segmentacion":
+            evidencia["relacion_discrepancia"] = relacion
+            evidencia["vecinos_ocr"] = list(vecinos)
         lectura.incidencia("conflicto_ocr_nativo" if relacion == "material" else "revision_ocr_nativo", evidencia)
     previas = reconocidas.setdefault(palabra["texto"], [])
     # Para OCR/OCR mantener el criterio anterior más estricto.
