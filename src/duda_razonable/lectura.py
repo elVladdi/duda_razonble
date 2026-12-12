@@ -9,7 +9,7 @@
 #
 # FECHA CREACIÓN : 2026-12-09
 # ÚLTIMA REVISIÓN: 2026-12-12
-# VERSIÓN        : 0.2.0
+# VERSIÓN        : 0.2.1
 #
 # TAREA          : DEV-005 / MVP-02
 # REQUERIMIENTOS : RF-06,09–11 (parcial)
@@ -26,6 +26,7 @@
 # 2026-12-09  0.1.0     CODEX     Primera iteración ejecutable de E1.
 # 2026-12-09  0.1.1     CODEX     AUD005-01: contención Win32 del trabajador y sus descendientes.
 # 2026-12-12  0.2.0     CHATGPT   TXT estricto, progreso y mediciones del padre.
+# 2026-12-12  0.2.1     CHATGPT   Separa tiempo total del tiempo histórico de lectura.
 # =============================================================================
 """Ejecutar con python -m duda_razonable.lectura --documentos DIR --salida DIR_NUEVO.
 
@@ -410,7 +411,7 @@ def ejecutar(documentos: Path, salida: Path, opciones: Opciones,
     entradas = enumerar(raiz)
     salida.mkdir(mode=0o700)
     formatos, estados, metodos = Counter(), Counter(), Counter()
-    tiempos, tiempos_metodos = Counter(), Counter()
+    tiempos, tiempos_metodos, tiempos_totales = Counter(), Counter(), Counter()
     causas, eventos_pdf, codificaciones, modos_codificacion = Counter(), Counter(), Counter(), Counter()
     omisiones_pdf = Counter()
     total = len(entradas)
@@ -449,7 +450,8 @@ def ejecutar(documentos: Path, salida: Path, opciones: Opciones,
         total_no_desglosado += no_desglosado
         formatos[resultado["formato"]] += 1
         estados[resultado["estado"]] += 1
-        tiempos[resultado["formato"]] += duracion_total
+        tiempos[resultado["formato"]] += duracion
+        tiempos_totales[resultado["formato"]] += duracion_total
         metodos.update(medidos.keys())
         tiempos_metodos.update(medidos)
         por_causa = Counter(i["causa"] for i in resultado["incidencias"])
@@ -471,7 +473,8 @@ def ejecutar(documentos: Path, salida: Path, opciones: Opciones,
                        "codificaciones": cod, "metodos_codificacion": modos})
     resumen = dict(archivos=total, por_formato=formatos, por_estado=estados,
                    archivos_por_metodo=metodos, segundos_por_formato=tiempos,
-                   segundos_por_metodo=tiempos_metodos, por_causa=causas,
+                   segundos_por_metodo=tiempos_metodos, segundos_totales_por_formato=tiempos_totales,
+                   por_causa=causas,
                    eventos_pdf=eventos_pdf, omisiones_pdf=omisiones_pdf, codificaciones=codificaciones,
                    metodos_codificacion=modos_codificacion, segundos_archivos=total_archivos,
                    segundos_no_desglosados=total_no_desglosado,

@@ -7,7 +7,7 @@
 # DESARROLLO     : CHATGPT
 # FECHA CREACIÓN : 2026-12-12
 # ÚLTIMA REVISIÓN: 2026-12-12
-# VERSIÓN        : 0.1.0
+# VERSIÓN        : 0.1.1
 # TAREA          : MVP-02 corrección 02
 # REQUERIMIENTOS : RF-06,09–11 (parcial)
 # EXPERIMENTO    : E1
@@ -19,6 +19,7 @@
 # -----------------------------------------------------------------------------
 # Fecha       Versión   Autor     Descripción
 # 2026-12-12  0.1.0     CHATGPT   Pruebas exclusivas de las cinco mejoras.
+# 2026-12-12  0.1.1     CHATGPT   Cotejo de tiempos por formato compatibles.
 # =============================================================================
 """Prueba la lógica de PDF con adaptadores y el lector TXT existente con proceso aislado."""
 
@@ -30,7 +31,6 @@ import runpy
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
-from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -132,12 +132,7 @@ class PruebasCorreccion02(unittest.TestCase):
                 self.assertEqual(b["localizador"]["byte_fin_exclusivo"], len(datos))
         r = lectura.analizar(texto.encode("cp1252"), lectura.Opciones(codificacion="cp1252"))
         self.assertEqual(r["bloques"][0]["metodo_codificacion"], "explicita")
-        for datos in (b"\x00abc", b"\x01\xff\x02", b"\xff\xff\xff",
-                      b"\x1f\x8btexto", b"\xef\xbb\xbf\xff"):
-            # FF repetido decodifica como letras CP1252: no exigir rechazo de
-            # binarios que son indistinguibles de texto. Se comprueba abajo.
-            if datos == b"\xff\xff\xff":
-                continue
+        for datos in (b"\x00abc", b"\x01\xff\x02", b"\x1f\x8btexto", b"\xef\xbb\xbf\xff"):
             self.assertNotEqual(lectura.analizar(datos, lectura.Opciones())["formato"], "txt")
         self.assertNotEqual(lectura.analizar(texto.encode("cp1252"),
                             lectura.Opciones(codificacion="utf-8"))["formato"], "txt")
@@ -272,6 +267,10 @@ class PruebasCorreccion02(unittest.TestCase):
             resumen = json.loads((datos / "resumen.json").read_text(encoding="utf-8"))
             self.assertEqual(resumen["por_causa"]["limite_bytes"], 1)
             self.assertIn("segundos_por_formato", resumen)
+            for formato, segundos in resumen["segundos_por_formato"].items():
+                self.assertGreaterEqual(resumen["segundos_totales_por_formato"][formato], segundos)
+            self.assertAlmostEqual(sum(resumen["segundos_totales_por_formato"].values()),
+                                   resumen["segundos_archivos"])
             antes = (datos / "resumen.json").read_bytes()
             out2, err2 = io.StringIO(), io.StringIO()
             with redirect_stdout(out2), redirect_stderr(err2):
