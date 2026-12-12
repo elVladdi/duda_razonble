@@ -32,11 +32,43 @@ resultados/
         e3/<corrida>/datos/...
         e4/<corrida>/datos/...
     lotes/<corrida>.json
+    lotes/<corrida>.log
 ```
 
 La corrida UTC con sufijo aleatorio se genera automáticamente en cada F5; las etapas de un bloque comparten ese ID. Se conserva el nombre de carpeta válido y se deriva ID lógico de ingesta mediante la función existente de cola si es necesario. No se mezclan expedientes ni se comparan entidades entre expedientes. No se mueve ninguna carpeta de cola. Los archivos sueltos en Procesados no son expedientes. Se elige la última corrida marcada finalizada (orden de ID UTC), código 0 o 1, con procedencia del mismo directorio físico y resumen verificado; una corrida sin marca no es elegible. Si una corrida finalizada está dañada, se registra fallo, sin sustituirla silenciosamente. E1 registra las huellas de sus JSON al finalizar; E2 las verifica. E3 usa el ID E1 registrado en E2 y verifica sus huellas y catálogo, aun si existe un E1 posterior. Si falta insumo se omite, sin ejecutar etapas anteriores. Cambiar catálogo para E3 exige ejecutar E2 explícitamente. Las corridas previas manuales no tienen esta marca; no se importan ni se repiten automáticamente.
 
-La consola solo muestra los cuatro conteos de expedientes completados, parciales, omitidos y fallidos; los detalles y procedencia se guardan en lotes/<corrida>.json, estrictamente privado. Códigos: 0 sin incidencias, 1 lote con incidencias/omisiones/fallos contenidos, 2 error global (configuración o frontera de seguridad, escritura de resumen). Un fallo de expediente no detiene los otros; una limpieza incierta de procesos del lector detiene el lote por seguridad. No sobrescribir resultados, no enviar archivos ni rutas a agentes/GitHub. Árbol estable y permisos autorizados; no ejecutar F5 concurrentemente con operaciones de la cola ni modificar fuentes o resultados durante ejecución.
+La consola muestra progreso por ordinal de lote, expediente, etapa y documento E1, con formato cuando conocido, porcentaje de documentos terminados y segundos reales. No muestra nombres ni rutas. Al terminar, conserva el JSON de cuatro conteos de expedientes completados, parciales, omitidos y fallidos. Los detalles y procedencia se guardan en lotes/<corrida>.json, estrictamente privado. Códigos: 0 sin incidencias, 1 lote con incidencias/omisiones/fallos contenidos, 2 error global (configuración o frontera de seguridad, escritura de resumen). Un fallo de expediente no detiene los otros; una limpieza incierta de procesos del lector detiene el lote por seguridad. No sobrescribir resultados, no enviar archivos ni rutas a agentes/GitHub. Árbol estable y permisos autorizados; no ejecutar F5 concurrentemente con operaciones de la cola ni modificar fuentes o resultados durante ejecución.
+
+## Ajustes opcionales E1 (corrección 02)
+
+No hay campos nuevos obligatorios ni instalación adicional. Con `etapa: "e1"` y F5, se crea otra corrida sin sobrescribir las anteriores. Si el config local ya contiene algún valor, prevalece sobre el nuevo predeterminado.
+
+| Opción dentro de lectura | Predeterminado experimental |
+|---|---|
+| codificacion | auto (UTF-8, BOM UTF-8/UTF-16 LE/BE, CP1252 heurístico) |
+| modo_ocr_pdf | optimizado; original = OCR de página completa ante texto escaso o imagen |
+| max_paginas / segundos | 200 / 120 por archivo (antes 100 / 60) |
+| max_pixeles / max_memoria_mb | 16000000 / 1024 (sin aumento) |
+| max_bytes / max_descomprimido | 33554432 / 67108864 |
+| min_caracteres | 24 caracteres nativos no blancos en extremos |
+| dpi_pdf / dpi_min_pdf | 144 / 72 (rango configurable 36–300) |
+| adorno_pt / adorno_px | 12 puntos / 48 píxeles de fuente |
+
+Conservar Tesseract, tessdata e idiomas locales existentes. `segundos` es plazo del trabajador por archivo, no tiempo por página ni por llamada OCR; OCR usa el tiempo restante. Copia y escritura agregan tiempo externo. Los nuevos límites son propuestas experimentales finitas, no objetivos de aceptación. Para repetir los límites anteriores configurar 100 y 60; para forzar una codificación usar p. ej. `"codificacion": "utf-8"`, `"utf-8-sig"`, `"utf-16"` o `"cp1252"`. Se conserva una decodificación estricta y no se reemplazan caracteres. BOM se registra como tal; UTF-8 válido no prueba identidad de origen; CP1252 se acepta solo con evidencia textual (alfanuméricos/espacios >=60%, alguna letra, sin controles/nulos); se marca heurística ambigua. UTF-16 sin BOM no se autodetecta, puede forzarse con el endianness conocido. Binarios con firmas reconocidas no pasan por TXT. Un binario imprimible puede confundirse con texto; revisar manualmente.
+
+**PDF.** Texto nativo y tablas siempre primero. Si texto escaso/None: OCR de página; si texto suficiente: recortar regiones de imágenes elegibles del raster único. Omitir regiones fuera de página, geometría duplicada, cobertura >=95% por una única caja nativa, o adornos con ambas dimensiones máximas <=12 pt y <=48 px fuente. No se excluyen sellos solo por ser pequeños; dimensiones fuente mayores permiten conservarlos. Poner adorno_pt o adorno_px en 0 desactiva esa regla. Si no hay región elegible no se renderiza. En regiones solapadas se deduplica texto coincidente espacialmente; se conservan contradicciones. El modo original usa OCR completo y filtrado nativo/regiones como antes, pero comparte corrección de None, límites y DPI. No se garantiza que la heurística distinga adornos de información. Se registran exclusiones, páginas y regiones con OCR; inspeccionar evidencia original. El raster se reduce hacia dpi_min_pdf antes de reservar según mediabox/cropbox/bbox; si una imagen fuente excede el límite de píxeles, no se renderiza (reducir DPI no evita su decodificación). DPI reducido o límites generan incidencia localizada, sin ocultar pérdida posible; el PDF puede ser parcial. No se cambió Tesseract, ni la contención Win32, ni se agregó paralelismo.
+
+**Consola y log.** Ejemplo de formato (ilustrativo, no medición real):
+
+```text
+Lote e1: inicio, 2 expedientes
+Expediente 1/2: inicio
+Expediente 1/2: e1 en procesamiento
+Documento 1/3 [pdf] en procesamiento; 0% terminados; 0.1s
+Documento 1/3 [pdf] parcial; 33% terminados; 2.1s archivo; 2.2s expediente
+```
+
+El porcentaje cuenta documentos terminados, no progreso interno de OCR. Log privado JSON por línea en `MVP/lotes/<corrida>.log`, abierto exclusivamente y vaciado por evento (inicio/fin de lote, expediente, etapa, documento; UTC y tiempo monotónico). No contiene nombres/rutas/hashes/texto/excepciones crudas. Una interrupción puede dejar eventos sin fin; no implica corrida finalizada. El resumen E1 mantiene los campos anteriores y agrega causas, eventos y omisiones PDF, codificaciones/métodos, opciones de lectura y segundos reales. `segundos_por_metodo` mide tiempo exclusivo (descuenta OCR anidado en DOCX); `segundos_por_formato` suma tiempos de archivo incluyendo escritura, mientras el `segundos` de cada JSON conserva tiempo hasta fin de lectura. `segundos_no_desglosados` = tiempo total de archivos menos métodos medidos (incluye copia, aislamiento, escritura y otras tareas); no sumar métodos al tiempo total. Tiempo de expediente/lote incluye otras tareas de coordinación. Los eventos de OCR cuentan intentos, no éxito ni exactitud. No se garantiza reducción de tiempo sin cotejar corridas reales. Log fuera de datos/ para preservar contrato E2–E4. Los resúmenes anteriores siguen siendo legibles.
 
 ## Primera alternativa
 
@@ -46,4 +78,4 @@ La marca corrida.json y el resumen JSON de E2–E4 son privados, con huellas de 
 
 ## Referencias
 
-[Seguridad](SECURITY.md), [encargo MVP-02](agents/tasks/MVP-02/prompt.md), [resultado del desarrollo](agents/tasks/MVP-02/response.md), [corrección masiva](agents/tasks/MVP-02/correction-01-response.md). Los módulos y documentación histórica de E1/ingesta permanecen sin cambios; no forman parte del nuevo flujo salvo reutilización. No ejecutar suites históricas ni preparar bundles para este bloque.
+[Seguridad](SECURITY.md), [encargo MVP-02](agents/tasks/MVP-02/prompt.md), [resultado del desarrollo](agents/tasks/MVP-02/response.md), [corrección masiva](agents/tasks/MVP-02/correction-01-response.md), [mejoras E1](agents/tasks/MVP-02/correction-02-response.md). Se conservan la ingesta, la documentación histórica y los motores E2–E4; E1 incorpora exclusivamente las mejoras autorizadas. No ejecutar suites históricas ni preparar bundles para este bloque.

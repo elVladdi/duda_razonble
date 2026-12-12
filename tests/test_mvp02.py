@@ -7,7 +7,7 @@
 # DESARROLLO     : CHATGPT
 # FECHA CREACIÓN : 2026-12-09
 # ÚLTIMA REVISIÓN: 2026-12-12
-# VERSIÓN        : 0.2.0
+# VERSIÓN        : 0.2.1
 # TAREA          : MVP-02
 # REQUERIMIENTOS : RF-07–08,12–16,47 (parcial)
 # EXPERIMENTO    : E2–E4
@@ -20,6 +20,7 @@
 # Fecha       Versión   Autor     Descripción
 # 2026-12-09  0.1.0     CHATGPT   Primera alternativa experimental basada en reglas.
 # 2026-12-12  0.2.0     CHATGPT   Pruebas focalizadas de lote y procedencia.
+# 2026-12-12  0.2.1     CHATGPT   Compatibilidad del adaptador de prueba con progreso.
 # =============================================================================
 """Pruebas focalizadas del bloque 02; no repiten E1 ni procesan expedientes reales."""
 
@@ -255,11 +256,11 @@ class PruebasCorreccion01(unittest.TestCase):
         lector = self.modulo["lectura"]
         original = lector.ejecutar
 
-        def fallar(caso: Path, destino: Path, opciones: object) -> int:
+        def fallar(caso: Path, destino: Path, opciones: object, **kwargs) -> int:
             """Simula fallo contenido antes de emitir la marca de finalización."""
             if caso.name == self.nombres[0]:
                 raise OSError("fixture")
-            return original(caso, destino, opciones)
+            return original(caso, destino, opciones, **kwargs)
 
         with patch.object(lector, "ejecutar", side_effect=fallar):
             lote = self.lote("e1")

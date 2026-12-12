@@ -5,7 +5,20 @@
   "lectura": {
     "tesseract": "C:/Program Files/Tesseract-OCR/tesseract.exe",
     "tessdata": "C:/Program Files/Tesseract-OCR/tessdata",
-    "idiomas": "eng"
+    "idiomas": "eng",
+    "codificacion": "auto",
+    "modo_ocr_pdf": "optimizado",
+    "max_paginas": 200,
+    "segundos": 120,
+    "max_bytes": 33554432,
+    "max_descomprimido": 67108864,
+    "max_pixeles": 16000000,
+    "max_memoria_mb": 1024,
+    "min_caracteres": 24,
+    "dpi_pdf": 144,
+    "dpi_min_pdf": 72,
+    "adorno_pt": 12,
+    "adorno_px": 48
   },
   "catalogo": {
     "factura": {

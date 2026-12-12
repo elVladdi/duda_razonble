@@ -5,13 +5,13 @@
 # OBJETIVO       : Compartir límites, evidencia y adaptador OCR local.
 #
 # AUTOR          : Vladmir Molleapasa
-# DESARROLLO     : CODEX
+# DESARROLLO     : CODEX / CHATGPT
 #
 # FECHA CREACIÓN : 2026-12-09
-# ÚLTIMA REVISIÓN: 2026-12-09
-# VERSIÓN        : 0.1.1
+# ÚLTIMA REVISIÓN: 2026-12-12
+# VERSIÓN        : 0.2.0
 #
-# TAREA          : DEV-005
+# TAREA          : DEV-005 / MVP-02
 # REQUERIMIENTOS : RF-06,09–11 (parcial)
 # EXPERIMENTO    : E1
 #
@@ -25,6 +25,7 @@
 # Fecha       Versión   Autor     Descripción
 # 2026-12-09  0.1.0     CODEX     Primera iteración ejecutable de E1.
 # 2026-12-09  0.1.1     CODEX     AUD005-01: cuota configurable del job por archivo.
+# 2026-12-12  0.2.0     CHATGPT   Opciones experimentales y medición exclusiva por método.
 # =============================================================================
 """Tipos internos de la iteración E1 y lectura de imágenes en coordenadas de píxel."""
 
@@ -47,15 +48,20 @@ class Opciones:
     """Límites por archivo y configuración explícita de texto y OCR."""
     max_bytes: int = 32 * 1024**2
     max_descomprimido: int = 64 * 1024**2
-    max_paginas: int = 100
+    max_paginas: int = 200
     max_pixeles: int = 16_000_000
-    segundos: float = 60
+    segundos: float = 120
     min_caracteres: int = 24
-    codificacion: str = "utf-8"
+    codificacion: str = "auto"
     tesseract: Path | None = None
     tessdata: Path | None = None
     idiomas: str | None = None
     max_memoria_mb: int = 1024
+    modo_ocr_pdf: str = "optimizado"
+    dpi_pdf: int = 144
+    dpi_min_pdf: int = 72
+    adorno_pt: int = 12
+    adorno_px: int = 48
 
 
 class Incidencia(ValueError):
@@ -125,15 +131,22 @@ class Lectura:
         self.bloques: list[dict] = []
         self.incidencias: list[dict] = []
         self.tiempos: dict[str, float] = {}
+        self._mediciones: list[list[float]] = []
+        self.eventos_pdf: list[dict] = []
 
     @contextmanager
     def medir(self, metodo: str):
-        """Suma segundos observados del método, también ante fallo."""
-        inicio = time.monotonic()
+        """Mide tiempo exclusivo, descontando métodos anidados (p. ej. OCR en DOCX)."""
+        marco = [time.monotonic(), 0.0]
+        self._mediciones.append(marco)
         try:
             yield
         finally:
-            self.tiempos[metodo] = self.tiempos.get(metodo, 0.0) + time.monotonic() - inicio
+            total = time.monotonic() - marco[0]
+            self._mediciones.pop()
+            self.tiempos[metodo] = self.tiempos.get(metodo, 0.0) + max(0.0, total - marco[1])
+            if self._mediciones:
+                self._mediciones[-1][1] += total
 
     def incidencia(self, causa: str, lugar: dict) -> None:
         """Anota una causa acotada en el localizador donde se observó."""
@@ -162,11 +175,14 @@ class Lectura:
         """Expresa resultados parciales o archivos sin texto sin fabricar evidencia."""
         if estado is None:
             if self.incidencias:
-                estado = "parcial" if self.bloques else "ilegible"
+                estado = "parcial" if self.bloques else (
+                    "limite" if any(i["causa"].startswith("limite") or i["causa"] == "tiempo_ocr"
+                                    for i in self.incidencias) else "ilegible")
             else:
                 estado = "leido" if self.bloques else "sin_texto"
         return dict(formato=self.formato, estado=estado, bloques=self.bloques,
-                    incidencias=self.incidencias, segundos_por_metodo=self.tiempos)
+                    incidencias=self.incidencias, segundos_por_metodo=self.tiempos,
+                    eventos_pdf=self.eventos_pdf)
 
 
 def leer_imagen(datos: bytes, lectura: Lectura, lugar: dict) -> None:
@@ -181,10 +197,10 @@ def leer_imagen(datos: bytes, lectura: Lectura, lugar: dict) -> None:
                 break
             punto = lugar | {"cuadro": indice + 1}
             if indice == lectura.opciones.max_paginas:
-                lectura.incidencia("limite_paginas", punto)
+                lectura.incidencia("limite_paginas", punto | {"limite_paginas": lectura.opciones.max_paginas})
                 break
             if imagen.width * imagen.height > lectura.opciones.max_pixeles:
-                lectura.incidencia("limite_pixeles", punto)
+                lectura.incidencia("limite_pixeles", punto | {"limite_pixeles": lectura.opciones.max_pixeles})
                 continue
             for palabra in lectura.reconocer(imagen, punto):
                 caja = palabra["caja"]
@@ -195,3 +211,25 @@ def leer_imagen(datos: bytes, lectura: Lectura, lugar: dict) -> None:
 def idiomas_validos(valor: str) -> bool:
     """Acepta códigos de idioma simples y evita interpretarlos como rutas u opciones."""
     return bool(re.fullmatch(r"[a-zA-Z0-9_]+(?:\+[a-zA-Z0-9_]+)*", valor))
+
+
+def validar_opciones(opciones: Opciones) -> None:
+    """Rechaza modos, límites y DPI incoherentes antes de abrir documentos."""
+    import codecs
+
+    if opciones.modo_ocr_pdf not in ("optimizado", "original"):
+        raise ValueError("modo PDF inválido")
+    if (type(opciones.dpi_min_pdf) is not int or type(opciones.dpi_pdf) is not int
+            or not 36 <= opciones.dpi_min_pdf <= opciones.dpi_pdf <= 300):
+        raise ValueError("DPI inválido")
+    for clave in ("max_bytes", "max_descomprimido", "max_paginas", "max_pixeles",
+                  "max_memoria_mb", "segundos", "min_caracteres", "adorno_pt", "adorno_px"):
+        valor = getattr(opciones, clave)
+        if (type(valor) not in ((int, float) if clave == "segundos" else (int,))
+                or not math.isfinite(valor) or valor < (
+                0 if clave in ("min_caracteres", "adorno_pt", "adorno_px") else 1)):
+            raise ValueError("límite inválido")
+    if opciones.codificacion != "auto":
+        codecs.lookup(opciones.codificacion)
+    if opciones.idiomas and not idiomas_validos(opciones.idiomas):
+        raise ValueError("idiomas inválidos")

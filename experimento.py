@@ -2,12 +2,12 @@
 # PROYECTO       : Evaluación Documental en Duda Razonable
 # ARCHIVO        : experimento.py
 # COMPONENTE     : Entrada experimental F5
-# OBJETIVO       : Ejecutar etapas locales por configuración, sin modificar E1.
+# OBJETIVO       : Ejecutar etapas locales con progreso y log incremental.
 # AUTOR          : Vladmir Molleapasa
 # DESARROLLO     : CHATGPT
 # FECHA CREACIÓN : 2026-12-09
 # ÚLTIMA REVISIÓN: 2026-12-12
-# VERSIÓN        : 0.2.0
+# VERSIÓN        : 0.3.0
 # TAREA          : MVP-02
 # REQUERIMIENTOS : RF-07–08,12–16,47 (parcial)
 # EXPERIMENTO    : E1–E4
@@ -20,19 +20,21 @@
 # Fecha       Versión   Autor     Descripción
 # 2026-12-09  0.1.0     CHATGPT   Entrada común de los bloques 01 y 02.
 # 2026-12-12  0.2.0     CHATGPT   Corridas masivas por expediente y procedencia privada.
+# 2026-12-12  0.3.0     CHATGPT   Progreso, log privado y opciones de fidelidad E1.
 # =============================================================================
 """Ejecutar desde VS Code F5 o python experimento.py; configuración local única."""
 
-import codecs
 import hashlib
 import json
 import os
 import re
 import stat
 import sys
+import time
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Callable
 from uuid import uuid4
 
 RAIZ = Path(__file__).resolve().parent
@@ -159,7 +161,7 @@ def etapa02(etapa: str, entradas: dict, salida: Path, catalogo: dict,
 
 ETAPAS = ("ingesta", "e1", "e2", "e3", "e4", "bloque01", "bloque02")
 PATRON_CORRIDA = re.compile(r"[0-9]{8}T[0-9]{12}Z-[0-9a-f]{32}")
-ERRORES_CASO = (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError, RecursionError)
+ERRORES_CASO = (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError, RecursionError, OverflowError)
 
 
 class SinInsumo(ValueError):
@@ -191,21 +193,20 @@ def opciones_lectura(config: dict, procesados: Path, resultados: Path) -> lectur
         raise ValueError("opciones inválidas")
     ajustes = {}
     enteros = {"max_bytes", "max_descomprimido", "max_paginas", "max_pixeles",
-               "segundos", "min_caracteres", "max_memoria_mb"}
+               "segundos", "min_caracteres", "max_memoria_mb", "dpi_pdf", "dpi_min_pdf",
+               "adorno_pt", "adorno_px"}
     for clave, valor in opciones.items():
-        if clave not in enteros | {"tesseract", "tessdata", "idiomas", "codificacion"}:
+        if clave not in enteros | {"tesseract", "tessdata", "idiomas", "codificacion", "modo_ocr_pdf"}:
             raise ValueError("opción desconocida")
         if valor is None:
             continue
         if clave in enteros:
-            if type(valor) is not int or valor < (0 if clave == "min_caracteres" else 1):
+            if type(valor) is not int or valor < (0 if clave in ("min_caracteres", "adorno_pt", "adorno_px") else 1):
                 raise ValueError("límite inválido")
         elif not isinstance(valor, str) or not valor:
             raise ValueError("opción inválida")
         elif clave == "idiomas" and not lectura.idiomas_validos(valor):
             raise ValueError("idiomas inválidos")
-        elif clave == "codificacion":
-            codecs.lookup(valor)
         elif clave in ("tesseract", "tessdata"):
             recurso = ingesta.comprobar_ruta(Path(valor), nueva=True)
             if any(ingesta.dentro(recurso, r) or ingesta.dentro(r, recurso)
@@ -214,7 +215,9 @@ def opciones_lectura(config: dict, procesados: Path, resultados: Path) -> lectur
             if clave == "tesseract" and os.name == "nt" and recurso.suffix.lower() != ".exe":
                 raise ValueError("ejecutable OCR inválido")
         ajustes[clave] = recurso if clave in ("tesseract", "tessdata") else valor
-    return lectura.Opciones(**ajustes)
+    seleccion = lectura.Opciones(**ajustes)
+    lectura.validar_opciones(seleccion)
+    return seleccion
 
 
 def leer_json(ruta: Path, raiz: Path) -> dict:
@@ -270,7 +273,8 @@ def ultima(base: Path, etapa: str, nombre: str, origen: str) -> tuple[Path, dict
 
 
 def ejecutar_etapa(etapa: str, caso: Path, base: Path, corrida: str, origen: str,
-                   catalogo: dict, args_lectura: lectura.Opciones | None, fuentes: dict) -> tuple[int, Path]:
+                   catalogo: dict, args_lectura: lectura.Opciones | None, fuentes: dict,
+                   progreso: Callable[[dict], None]) -> tuple[int, Path]:
     """Reutiliza los motores; publica una marca privada solo si terminan con 0/1."""
     padre = directorio(base / etapa, base, crear=True)
     destino = padre / corrida
@@ -281,7 +285,7 @@ def ejecutar_etapa(etapa: str, caso: Path, base: Path, corrida: str, origen: str
         codigo = ingesta.main(["--documentos", str(caso), "--expediente",
                                cola.id_carpeta(caso.name), "--salida", str(datos)])
     elif etapa == "e1":
-        codigo = lectura.ejecutar(caso, datos, args_lectura)
+        codigo = lectura.ejecutar(caso, datos, args_lectura, progreso=progreso)
     else:
         huellas_e1 = fuentes["e1"][1]["huellas_e1"] if "e1" in fuentes else None
         codigo = etapa02(etapa, {k: v[0] for k, v in fuentes.items()}, datos, catalogo, huellas_e1)
@@ -305,13 +309,16 @@ def ejecutar_etapa(etapa: str, caso: Path, base: Path, corrida: str, origen: str
 
 
 def procesar_caso(etapa: str, caso: Path, base: Path, corrida: str, catalogo: dict,
-                  args_lectura: lectura.Opciones | None, registro: dict) -> int:
+                  args_lectura: lectura.Opciones | None, registro: dict,
+                  progreso: Callable[[dict], None]) -> int:
     """Encadena solo etapas solicitadas y registra qué corridas fueron usadas."""
     origen = ingesta.procedencia(caso, cola.id_carpeta(caso.name))
     etapas = {"bloque01": ("ingesta", "e1"), "bloque02": ("e2", "e3", "e4")}.get(etapa, (etapa,))
     codigos = []
     producidas = {}
     for actual in etapas:
+        inicio = time.monotonic()
+        progreso({"evento": "etapa_inicio", "etapa": actual})
         fuentes = {}
         if actual == "e2":
             fuentes["e1"] = ultima(base, "e1", caso.name, origen)
@@ -322,15 +329,21 @@ def procesar_caso(etapa: str, caso: Path, base: Path, corrida: str, catalogo: di
         elif actual == "e4":
             fuentes["e3"] = producidas.get("e3") or ultima(base, "e3", caso.name, origen)
         registro["etapas"][actual] = {"entradas": {k: v[1]["corrida"] for k, v in fuentes.items()}}
-        codigo, _ = ejecutar_etapa(actual, caso, base, corrida, origen, catalogo, args_lectura, fuentes)
+        def emitir(evento: dict) -> None:
+            """Añade etapa a cada evento de documento del proceso padre."""
+            progreso(evento | {"etapa": actual})
+
+        codigo, _ = ejecutar_etapa(actual, caso, base, corrida, origen, catalogo, args_lectura, fuentes, emitir)
         producidas[actual] = corrida_final(base, actual, caso.name, origen, corrida)
-        registro["etapas"][actual].update(corrida=corrida, codigo=codigo)
+        duracion = time.monotonic() - inicio
+        registro["etapas"][actual].update(corrida=corrida, codigo=codigo, segundos=duracion)
+        progreso({"evento": "etapa_fin", "etapa": actual, "codigo": codigo, "segundos": duracion})
         codigos.append(codigo)
     return max(codigos)
 
 
 def ejecutar(config: dict) -> int:
-    """Procesa las carpetas hijas de Procesados y muestra únicamente totales."""
+    """Valida raíces y opciones antes de iniciar un lote con progreso."""
     etapa = config["etapa"].lower()
     if etapa not in ETAPAS:
         raise ValueError("etapa inválida")
@@ -359,36 +372,103 @@ def ejecutar(config: dict) -> int:
     expedientes = directorio(mvp / "expedientes", resultados, crear=True)
     lotes = directorio(mvp / "lotes", resultados, crear=True)
     corrida = nueva_corrida()
+    return ejecutar_lote(etapa, procesados, resultados, expedientes, lotes, corrida, catalogo, args_lectura)
+
+
+class FalloLog(OSError):
+    """Impide continuar sin el log incremental solicitado."""
+
+
+def ejecutar_lote(etapa: str, procesados: Path, resultados: Path, expedientes: Path,
+                  lotes: Path, corrida: str, catalogo: dict, args_lectura: lectura.Opciones | None) -> int:
+    """Registra eventos cronológicos privados y muestra progreso fuera de redirecciones."""
+    inicio_lote = time.monotonic()
+    consola = sys.stderr
     conteos = dict(completados=0, parciales=0, omitidos=0, fallidos=0)
     registros = []
+    candidatos = []
     for candidato in sorted(procesados.iterdir(), key=lambda p: p.name):
-        registro = {"expediente": candidato.name, "etapas": {}}
         try:
             info = candidato.lstat()
-            if not ingesta.es_enlace(info) and stat.S_ISREG(info.st_mode):
-                continue  # Solo carpetas hijas; los archivos sueltos no son expedientes.
-            caso = directorio(candidato, procesados)
-            cola.validar_nombre(caso.name)
-            base = directorio(expedientes / caso.name, resultados, crear=True)
-            # Los motores tienen diagnósticos propios; el lote no expone ni siquiera
-            # recuentos por expediente. Las incidencias quedan en resultados privados.
-            with open(os.devnull, "w") as silencio, redirect_stdout(silencio), redirect_stderr(silencio):
-                codigo = procesar_caso(etapa, caso, base, corrida, catalogo, args_lectura, registro)
-            estado = "parciales" if codigo else "completados"
-        except lectura.LimpiezaIncierta:
-            raise  # No continuar si el lector no certifica el fin del trabajador.
-        except SinInsumo:
-            estado = "omitidos"
-            registro["motivo"] = "sin_insumo_finalizado"
-        except ERRORES_CASO + (SystemExit,):
-            estado = "fallidos"
-            registro["motivo"] = "seguridad_acceso_o_motor"
-        registro["estado"] = estado
-        registros.append(registro)
-        conteos[estado] += 1
-    ingesta.escribir(lotes / (corrida + ".json"), {"corrida": corrida, "etapa": etapa,
-                                                  "conteos": conteos, "expedientes": registros})
-    print(json.dumps(conteos))
+        except OSError:
+            candidatos.append(candidato)
+            continue
+        if not ingesta.es_enlace(info) and stat.S_ISREG(info.st_mode):
+            continue
+        candidatos.append(candidato)
+    total = len(candidatos)
+    ruta_log = lotes / (corrida + ".log")
+    ingesta.comprobar_ruta(ruta_log, nueva=True)
+    fd = os.open(ruta_log, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as log:
+        def registrar(evento: dict) -> None:
+            """Escribe y vacía un evento del padre; no recibe datos documentales."""
+            try:
+                log.write(json.dumps({"utc": datetime.now(timezone.utc).isoformat(),
+                                      "segundos_lote": time.monotonic()-inicio_lote} | evento,
+                                     ensure_ascii=True, allow_nan=False) + "\n")
+                log.flush()
+            except OSError:
+                raise FalloLog("log no disponible") from None
+
+        registrar({"evento": "lote_inicio", "etapa": etapa, "expedientes": total})
+        print(f"Lote {etapa}: inicio, {total} expedientes", file=consola, flush=True)
+        try:
+            for ordinal, candidato in enumerate(candidatos, 1):
+                inicio = time.monotonic()
+                registro = {"expediente": candidato.name, "etapas": {}}
+                contexto = {"expediente": ordinal, "expedientes": total}
+                def progreso(evento: dict) -> None:
+                    """Registra ordinales; imprime en el stream original del padre."""
+                    registrar(contexto | evento)
+                    tipo = evento["evento"]
+                    if tipo in ("documento_inicio", "documento_fin"):
+                        lectura.mostrar_progreso(evento, consola)
+                    elif tipo == "etapa_inicio":
+                        print(f'Expediente {ordinal}/{total}: {evento["etapa"]} en procesamiento',
+                              file=consola, flush=True)
+                    elif tipo == "etapa_fin":
+                        print(f'Expediente {ordinal}/{total}: {evento["etapa"]} fin '
+                              f'({evento["segundos"]:.1f}s, código {evento["codigo"]})',
+                              file=consola, flush=True)
+
+                registrar(contexto | {"evento": "expediente_inicio", "etapa": etapa})
+                print(f"Expediente {ordinal}/{total}: inicio", file=consola, flush=True)
+                try:
+                    caso = directorio(candidato, procesados)
+                    cola.validar_nombre(caso.name)
+                    base = directorio(expedientes / caso.name, resultados, crear=True)
+                    with open(os.devnull, "w") as silencio, redirect_stdout(silencio), redirect_stderr(silencio):
+                        codigo = procesar_caso(etapa, caso, base, corrida, catalogo, args_lectura, registro, progreso)
+                    estado = "parciales" if codigo else "completados"
+                except (lectura.LimpiezaIncierta, FalloLog):
+                    raise
+                except SinInsumo:
+                    estado = "omitidos"
+                    registro["motivo"] = "sin_insumo_finalizado"
+                except ERRORES_CASO + (SystemExit,):
+                    estado = "fallidos"
+                    registro["motivo"] = "seguridad_acceso_o_motor"
+                duracion = time.monotonic() - inicio
+                registro.update(estado=estado, segundos=duracion)
+                registros.append(registro)
+                conteos[estado] += 1
+                registrar(contexto | {"evento": "expediente_fin", "etapa": etapa, "estado": estado,
+                                      "causa": registro.get("motivo"), "segundos": duracion})
+                print(f"Expediente {ordinal}/{total}: {estado}; {duracion:.1f}s",
+                      file=consola, flush=True)
+            duracion = time.monotonic() - inicio_lote
+            ingesta.escribir(lotes / (corrida + ".json"), {"corrida": corrida, "etapa": etapa,
+                              "conteos": conteos, "expedientes": registros, "segundos_lote": duracion})
+        except (ERRORES_CASO + (SystemExit, KeyboardInterrupt)):
+            registrar({"evento": "lote_interrumpido", "etapa": etapa,
+                       "causa": "interrupcion_o_fallo_global", "conteos": conteos})
+            print("Lote interrumpido", file=consola, flush=True)
+            raise
+        registrar({"evento": "lote_fin", "etapa": etapa, "conteos": conteos,
+                   "segundos": time.monotonic()-inicio_lote})
+        print(f"Lote {etapa}: fin; {time.monotonic()-inicio_lote:.1f}s", file=consola, flush=True)
+    print(json.dumps(conteos), flush=True)
     return 1 if any(conteos[k] for k in ("parciales", "omitidos", "fallidos")) else 0
 
 

@@ -5,13 +5,13 @@
 # OBJETIVO       : Ejecutar lectura experimental por contenido con salidas privadas por archivo.
 #
 # AUTOR          : Vladmir Molleapasa
-# DESARROLLO     : CODEX
+# DESARROLLO     : CODEX / CHATGPT
 #
 # FECHA CREACIÓN : 2026-12-09
-# ÚLTIMA REVISIÓN: 2026-12-09
-# VERSIÓN        : 0.1.1
+# ÚLTIMA REVISIÓN: 2026-12-12
+# VERSIÓN        : 0.2.0
 #
-# TAREA          : DEV-005
+# TAREA          : DEV-005 / MVP-02
 # REQUERIMIENTOS : RF-06,09–11 (parcial)
 # EXPERIMENTO    : E1
 #
@@ -25,6 +25,7 @@
 # Fecha       Versión   Autor     Descripción
 # 2026-12-09  0.1.0     CODEX     Primera iteración ejecutable de E1.
 # 2026-12-09  0.1.1     CODEX     AUD005-01: contención Win32 del trabajador y sus descendientes.
+# 2026-12-12  0.2.0     CHATGPT   TXT estricto, progreso y mediciones del padre.
 # =============================================================================
 """Ejecutar con python -m duda_razonable.lectura --documentos DIR --salida DIR_NUEVO.
 
@@ -44,10 +45,12 @@ import stat
 import sys
 import tempfile
 import time
+import unicodedata
 from collections import Counter
 from dataclasses import replace
 from multiprocessing.synchronize import Event
 from pathlib import Path
+from typing import Callable
 
 from duda_razonable import ingesta
 from duda_razonable.lectura_base import (
@@ -57,6 +60,7 @@ from duda_razonable.lectura_base import (
     Opciones,
     idiomas_validos,
     leer_imagen,
+    validar_opciones,
 )
 from duda_razonable.lectura_office import leer_zip
 from duda_razonable.lectura_pdf import leer_pdf
@@ -74,7 +78,45 @@ def clasificar(datos: bytes) -> str:
                         (b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1", "ole")):
         if datos.startswith(firma):
             return tipo
+    for firma in (b"\x7fELF", b"\x1f\x8b", b"Rar!\x1a\x07", b"7z\xbc\xaf\x27\x1c",
+                  b"\x00\x00\x01\x00", b"\x00\x00\x00\x00"):
+        if datos.startswith(firma):
+            return "binario"
     return "desconocido"
+
+
+def decodificar_txt(datos: bytes, codificacion: str) -> tuple[str, str, str]:
+    """Decodifica estrictamente; BOM es evidencia, CP1252 es hipótesis textual."""
+    if codificacion != "auto":
+        codec = codecs.lookup(codificacion).name
+        texto = datos.decode(codec, errors="strict")
+        metodo = "explicita"
+    elif datos.startswith((codecs.BOM_UTF32_LE, codecs.BOM_UTF32_BE)):
+        raise UnicodeError("UTF-32 no seleccionado")
+    elif datos.startswith(codecs.BOM_UTF8):
+        codec, metodo = "utf-8-sig", "bom"
+        texto = datos.decode(codec, errors="strict")
+    elif datos.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        codec, metodo = ("utf-16-le" if datos.startswith(codecs.BOM_UTF16_LE) else "utf-16-be"), "bom"
+        texto = datos[2:].decode(codec, errors="strict")
+    else:
+        try:
+            codec, metodo = "utf-8", "utf8_valido"
+            texto = datos.decode(codec, errors="strict")
+        except UnicodeError:
+            codec, metodo = "cp1252", "heuristica_ambigua"
+            texto = datos.decode(codec, errors="strict")
+    # Rechazar nulos, controles C0/C1, sustitutos y caracteres no asignados.
+    # No normalizar saltos, espacios ni caracteres observados.
+    if any(unicodedata.category(c) in ("Cc", "Cs", "Cn") and c not in "\r\n\t\f" for c in texto):
+        raise UnicodeError("controles no textuales")
+    if metodo == "heuristica_ambigua":
+        # Un binario imprimible puede ser indistinguible de texto. Exigir
+        # evidencia alfanumérica y predominio de texto, no solo decodificabilidad.
+        if (not any(c.isalpha() for c in texto) or
+                sum(c.isalnum() or c.isspace() for c in texto) < .6 * len(texto)):
+            raise UnicodeError("evidencia textual insuficiente")
+    return texto, codec, metodo
 
 
 def analizar(datos: bytes, opciones: Opciones, ocr: OCR | None = None) -> dict:
@@ -94,14 +136,12 @@ def analizar(datos: bytes, opciones: Opciones, ocr: OCR | None = None) -> dict:
             lectura.incidencia("formato_sin_lector", {})
         else:
             with lectura.medir("txt"):
-                texto = datos.decode(opciones.codificacion, errors="strict")
-                if any(ord(c) < 32 and c not in "\r\n\t\f" for c in texto):
-                    raise UnicodeError
+                texto, codec, metodo = decodificar_txt(datos, opciones.codificacion)
                 lectura.formato = "txt"
                 lectura.bloque("txt", {"byte_inicio": 0, "byte_fin_exclusivo": len(datos)},
-                               texto=texto, codificacion=opciones.codificacion)
+                               texto=texto, codificacion=codec, metodo_codificacion=metodo)
     except MemoryError:
-        lectura.incidencia("limite_memoria", {})
+        lectura.incidencia("limite_memoria", {"max_memoria_mb": opciones.max_memoria_mb})
         estado = "limite"
     except UnicodeError:
         lectura.incidencia("contenido_o_codificacion_no_reconocidos", {})
@@ -271,7 +311,10 @@ def fallo(opciones: Opciones, causa: str, formato: str = "desconocido") -> dict:
     """Construye un resultado sin bloques ni información fabricada."""
     lectura = Lectura(opciones)
     lectura.formato = formato
-    lectura.incidencia(causa, {})
+    limites = {"limite_bytes": {"max_bytes": opciones.max_bytes},
+               "limite_tiempo": {"segundos": opciones.segundos},
+               "limite_memoria": {"max_memoria_mb": opciones.max_memoria_mb}}
+    lectura.incidencia(causa, limites.get(causa, {}))
     return lectura.resultado("limite" if causa.startswith("limite") else "ilegible")
 
 
@@ -332,8 +375,29 @@ def markdown(resultado: dict) -> str:
     return "\n".join(secciones)
 
 
-def ejecutar(documentos: Path, salida: Path, opciones: Opciones) -> int:
-    """Genera dos archivos por entrada y publica el resumen agregado al finalizar."""
+def mostrar_progreso(evento: dict, stream=None) -> None:
+    """Imprime solo ordinales, estados, formatos y tiempos, nunca datos fuente."""
+    tipo = evento["evento"]
+    if tipo == "documento_inicio":
+        mensaje = (f'Documento {evento["documento"]}/{evento["documentos"]} '
+                   f'[{evento["formato"]}] en procesamiento; '
+                   f'{evento["porcentaje"]:.0f}% terminados; {evento["segundos_expediente"]:.1f}s')
+    elif tipo == "documento_fin":
+        mensaje = (f'Documento {evento["documento"]}/{evento["documentos"]} '
+                   f'[{evento["formato"]}] {evento["estado"]}; '
+                   f'{evento["porcentaje"]:.0f}% terminados; {evento["segundos"]:.1f}s archivo; '
+                   f'{evento["segundos_expediente"]:.1f}s expediente')
+    else:
+        return
+    print(mensaje, file=stream or sys.stderr, flush=True)
+
+
+def ejecutar(documentos: Path, salida: Path, opciones: Opciones,
+             progreso: Callable[[dict], None] | None = None) -> int:
+    """Genera MD/JSON por entrada; comunica eventos del padre antes/después del trabajador."""
+    validar_opciones(opciones)
+    inicio_expediente = time.monotonic()
+    emitir = progreso if progreso is not None else mostrar_progreso
     raiz = ingesta.preparar(None, "E1", salida, None, documentos=documentos)
     salida = ingesta.comprobar_ruta(salida, nueva=True)
     for recurso in (opciones.tesseract, opciones.tessdata):
@@ -347,34 +411,77 @@ def ejecutar(documentos: Path, salida: Path, opciones: Opciones) -> int:
     salida.mkdir(mode=0o700)
     formatos, estados, metodos = Counter(), Counter(), Counter()
     tiempos, tiempos_metodos = Counter(), Counter()
+    causas, eventos_pdf, codificaciones, modos_codificacion = Counter(), Counter(), Counter(), Counter()
+    omisiones_pdf = Counter()
+    total = len(entradas)
+    total_archivos = 0.0
+    total_no_desglosado = 0.0
     for n, ruta in enumerate(entradas, 1):
         inicio = time.monotonic()
         digest = None
+        base = {"documento": n, "documentos": total}
         try:
             datos = copiar_bytes(ruta, raiz, opciones.max_bytes)
         except Incidencia as error:
             resultado = fallo(opciones, str(error))
+            datos = None
         except OSError:
             resultado = fallo(opciones, "lectura_denegada")
-        else:
+            datos = None
+        formato = clasificar(datos) if datos is not None else "desconocido"
+        emitir(base | {"evento": "documento_inicio", "formato": formato,
+                       "porcentaje": 100 * (n-1) / total,
+                       "segundos_expediente": time.monotonic() - inicio_expediente})
+        if datos is not None:
             digest = hashlib.sha256(datos).hexdigest()
             resultado = aislado(datos, opciones, salida)
+        # El JSON conserva el significado previo de segundos: hasta fin de lectura.
         duracion = time.monotonic() - inicio
         resultado.update(archivo=ruta.relative_to(raiz).as_posix(), sha256=digest, segundos=duracion)
         nombre = f"{n:06d}"
         ingesta.escribir(salida / (nombre + ".json"), resultado)
         with (salida / (nombre + ".md")).open("x", encoding="utf-8", errors="backslashreplace", newline="") as f:
             f.write(markdown(resultado))
+        duracion_total = time.monotonic() - inicio
+        medidos = resultado["segundos_por_metodo"]
+        no_desglosado = max(0.0, duracion_total - sum(medidos.values()))
+        total_archivos += duracion_total
+        total_no_desglosado += no_desglosado
         formatos[resultado["formato"]] += 1
         estados[resultado["estado"]] += 1
-        tiempos[resultado["formato"]] += duracion
-        metodos.update(resultado["segundos_por_metodo"].keys())
-        tiempos_metodos.update(resultado["segundos_por_metodo"])
-    resumen = dict(archivos=len(entradas), por_formato=formatos, por_estado=estados,
+        tiempos[resultado["formato"]] += duracion_total
+        metodos.update(medidos.keys())
+        tiempos_metodos.update(medidos)
+        por_causa = Counter(i["causa"] for i in resultado["incidencias"])
+        pdf = Counter(i["evento"] for i in resultado.get("eventos_pdf", []))
+        omisiones = Counter(i["causa"] for i in resultado.get("eventos_pdf", []) if "causa" in i)
+        cod = Counter(b["codificacion"] for b in resultado["bloques"] if b["metodo"] == "txt")
+        modos = Counter(b["metodo_codificacion"] for b in resultado["bloques"]
+                        if b["metodo"] == "txt" and "metodo_codificacion" in b)
+        causas.update(por_causa)
+        eventos_pdf.update(pdf)
+        omisiones_pdf.update(omisiones)
+        codificaciones.update(cod)
+        modos_codificacion.update(modos)
+        emitir(base | {"evento": "documento_fin", "formato": resultado["formato"],
+                       "estado": resultado["estado"], "porcentaje": 100 * n / total,
+                       "segundos": duracion_total, "segundos_expediente": time.monotonic()-inicio_expediente,
+                       "segundos_por_metodo": medidos, "segundos_no_desglosados": no_desglosado,
+                       "por_causa": por_causa, "eventos_pdf": pdf, "omisiones_pdf": omisiones,
+                       "codificaciones": cod, "metodos_codificacion": modos})
+    resumen = dict(archivos=total, por_formato=formatos, por_estado=estados,
                    archivos_por_metodo=metodos, segundos_por_formato=tiempos,
-                   segundos_por_metodo=tiempos_metodos)
+                   segundos_por_metodo=tiempos_metodos, por_causa=causas,
+                   eventos_pdf=eventos_pdf, omisiones_pdf=omisiones_pdf, codificaciones=codificaciones,
+                   metodos_codificacion=modos_codificacion, segundos_archivos=total_archivos,
+                   segundos_no_desglosados=total_no_desglosado,
+                   segundos_expediente=time.monotonic()-inicio_expediente,
+                   opciones_lectura={k: getattr(opciones, k) for k in (
+                       "max_bytes", "max_descomprimido", "max_paginas", "max_pixeles", "segundos",
+                       "min_caracteres", "max_memoria_mb", "codificacion", "modo_ocr_pdf",
+                       "dpi_pdf", "dpi_min_pdf", "adorno_pt", "adorno_px")})
     ingesta.escribir(salida / "resumen.json", resumen)
-    print(json.dumps(resumen))
+    print(json.dumps(resumen), flush=True)
     return int(any(e != "leido" for e in estados))
 
 
@@ -385,9 +492,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--salida", type=Path, required=True)
     pred = Opciones()
     for clave in ("max_bytes", "max_descomprimido", "max_paginas", "max_pixeles", "segundos",
-                  "min_caracteres", "max_memoria_mb"):
+                  "min_caracteres", "max_memoria_mb", "dpi_pdf", "dpi_min_pdf", "adorno_pt", "adorno_px"):
         p.add_argument("--" + clave.replace("_", "-"), type=int, default=getattr(pred, clave))
     p.add_argument("--codificacion", default=pred.codificacion)
+    p.add_argument("--modo-ocr-pdf", choices=("optimizado", "original"), default=pred.modo_ocr_pdf)
     p.add_argument("--tesseract", type=Path)
     p.add_argument("--tessdata", type=Path)
     p.add_argument("--idiomas")
@@ -395,10 +503,7 @@ def main(argv: list[str] | None = None) -> int:
     documentos, salida = args.pop("documentos"), args.pop("salida")
     try:
         opciones = Opciones(**args)
-        if (any(type(v) is int and v < (0 if k == "min_caracteres" else 1)
-                for k, v in args.items()) or (opciones.idiomas and not idiomas_validos(opciones.idiomas))):
-            raise ValueError
-        codecs.lookup(opciones.codificacion)
+        validar_opciones(opciones)
         return ejecutar(documentos, salida, opciones)
     except LimpiezaIncierta:
         print("Lectura detenida: limpieza de procesos no certificada.", file=sys.stderr)
