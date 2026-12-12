@@ -1,5 +1,5 @@
 {
-  "etapa": "bloque02",
+  "etapa": "e1",
   "procesados": "RUTA_ABSOLUTA_PROCESADOS",
   "resultados": "RUTA_ABSOLUTA_RAIZ_RESULTADOS_EXISTENTE",
   "lectura": {
@@ -18,7 +18,8 @@
     "dpi_pdf": 144,
     "dpi_min_pdf": 72,
     "adorno_pt": 12,
-    "adorno_px": 48
+    "adorno_px": 48,
+    "fondo_pdf": "examinar"
   },
   "catalogo": {
     "factura": {
@@ -67,5 +68,6 @@
         "unidad"
       ]
     }
-  }
+  },
+  "hasta": "e1"
 }

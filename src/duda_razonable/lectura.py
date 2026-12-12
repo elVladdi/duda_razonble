@@ -9,7 +9,7 @@
 #
 # FECHA CREACIÓN : 2026-12-09
 # ÚLTIMA REVISIÓN: 2026-12-12
-# VERSIÓN        : 0.2.1
+# VERSIÓN        : 0.3.0
 #
 # TAREA          : DEV-005 / MVP-02
 # REQUERIMIENTOS : RF-06,09–11 (parcial)
@@ -27,6 +27,7 @@
 # 2026-12-09  0.1.1     CODEX     AUD005-01: contención Win32 del trabajador y sus descendientes.
 # 2026-12-12  0.2.0     CHATGPT   TXT estricto, progreso y mediciones del padre.
 # 2026-12-12  0.2.1     CHATGPT   Separa tiempo total del tiempo histórico de lectura.
+# 2026-12-12  0.3.0     CHATGPT   MVP-02: árbol organizado y revisión agrupada.
 # =============================================================================
 """Ejecutar con python -m duda_razonable.lectura --documentos DIR --salida DIR_NUEVO.
 
@@ -53,7 +54,7 @@ from multiprocessing.synchronize import Event
 from pathlib import Path
 from typing import Callable
 
-from duda_razonable import ingesta
+from duda_razonable import artefactos, ingesta
 from duda_razonable.lectura_base import (
     OCR,
     Incidencia,
@@ -362,17 +363,38 @@ def aislado(datos: bytes, opciones: Opciones, salida: Path) -> dict:
                 proceso.close()
 
 
+def grupos_revision(resultado: dict) -> list[dict]:
+    """Agrupa incidencias sin sustituir el detalle íntegro del JSON."""
+    grupos = {}
+    for i in resultado["incidencias"]:
+        loc = i["localizador"]
+        causa = i["causa"]
+        categoria = ("cobertura" if causa == "cobertura_pdf_no_verificada" else
+                     loc.get("categoria_discrepancia", "material") if causa in ("conflicto_ocr_nativo", "revision_ocr_nativo") else
+                     "reconocimiento" if causa in ("ocr_sin_texto", "revision_ocr_nativo") else "otra")
+        clave = (loc.get("pagina"), loc.get("region"), categoria, causa)
+        g = grupos.setdefault(clave, {"pagina": clave[0], "region": clave[1],
+                                      "categoria": categoria, "causa": causa, "eventos": 0})
+        g["eventos"] += 1
+    return sorted(grupos.values(), key=lambda g: (g["pagina"] or 0, g["region"] or 0,
+                                                  g["categoria"], g["causa"]))
+
+
 def markdown(resultado: dict) -> str:
-    """Muestra texto, tablas y localizadores literalmente en bloques de código inertes."""
+    """Presenta texto y localizadores inertes; el detalle de revisión queda en JSON."""
     secciones = ["# Lectura documental", ""]
-    for registro in [{k: v for k, v in resultado.items() if k != "bloques"}, *resultado["bloques"]]:
-        metadatos = {k: v for k, v in registro.items() if k != "texto"}
+    cabecera = {k: v for k, v in resultado.items()
+                if k not in ("bloques", "incidencias", "eventos_pdf", "relaciones_ocr")}
+    cabecera["revision_agrupada"] = grupos_revision(resultado)
+    for registro in [cabecera, *resultado["bloques"]]:
+        metadatos = {k: v for k, v in registro.items() if k not in ("texto", "palabras")}
         contenido = json.dumps(metadatos, ensure_ascii=False, indent=2)
         if "texto" in registro:
             contenido += "\n\n" + registro["texto"]
         mayor = max((len(m) for m in re.findall(r"\x60+", contenido)), default=0)
         cerca = chr(96) * max(3, mayor + 1)
         secciones.extend([cerca, contenido, cerca, ""])
+    secciones.append("Detalle íntegro de incidencias, palabras nativas y relaciones: consultar JSON asociado.")
     return "\n".join(secciones)
 
 
@@ -394,7 +416,7 @@ def mostrar_progreso(evento: dict, stream=None) -> None:
 
 
 def ejecutar(documentos: Path, salida: Path, opciones: Opciones,
-             progreso: Callable[[dict], None] | None = None) -> int:
+             progreso: Callable[[dict], None] | None = None, *, organizado: bool = False) -> int:
     """Genera MD/JSON por entrada; comunica eventos del padre antes/después del trabajador."""
     validar_opciones(opciones)
     inicio_expediente = time.monotonic()
@@ -409,7 +431,14 @@ def ejecutar(documentos: Path, salida: Path, opciones: Opciones,
     if os.name == "nt" and opciones.tesseract and opciones.tesseract.suffix.lower() != ".exe":
         raise ingesta.Seguridad("Tesseract requiere ejecutable nativo")
     entradas = enumerar(raiz)
+    inventario = artefactos.planificar(salida, [p.relative_to(raiz).as_posix() for p in entradas]) if organizado else []
     salida.mkdir(mode=0o700)
+    huellas = {}
+    revision = []
+    docs_causa, paginas_causa = Counter(), Counter()
+    docs_categoria, paginas_categoria, eventos_categoria = Counter(), Counter(), Counter()
+    if organizado:
+        artefactos.crear_carpetas(salida, inventario)
     formatos, estados, metodos = Counter(), Counter(), Counter()
     tiempos, tiempos_metodos, tiempos_totales = Counter(), Counter(), Counter()
     causas, eventos_pdf, codificaciones, modos_codificacion = Counter(), Counter(), Counter(), Counter()
@@ -439,10 +468,22 @@ def ejecutar(documentos: Path, salida: Path, opciones: Opciones,
         # El JSON conserva el significado previo de segundos: hasta fin de lectura.
         duracion = time.monotonic() - inicio
         resultado.update(archivo=ruta.relative_to(raiz).as_posix(), sha256=digest, segundos=duracion)
-        nombre = f"{n:06d}"
-        ingesta.escribir(salida / (nombre + ".json"), resultado)
-        with (salida / (nombre + ".md")).open("x", encoding="utf-8", errors="backslashreplace", newline="") as f:
-            f.write(markdown(resultado))
+        grupos = grupos_revision(resultado)
+        docs_causa.update({g["causa"] for g in grupos})
+        paginas_causa.update(c for c, _ in {(g["causa"], g["pagina"]) for g in grupos if g["pagina"] is not None})
+        docs_categoria.update({g["categoria"] for g in grupos})
+        paginas_categoria.update(c for c, _ in {(g["categoria"], g["pagina"]) for g in grupos if g["pagina"] is not None})
+        for g in grupos:
+            eventos_categoria[g["categoria"]] += g["eventos"]
+        if grupos:
+            revision.append({"ordinal": n, "grupos": grupos})
+        if organizado:
+            huellas.update(artefactos.escribir_par(salida, inventario[n-1], resultado, markdown))
+        else:
+            nombre = f"{n:06d}"
+            ingesta.escribir(salida / (nombre + ".json"), resultado)
+            with (salida / (nombre + ".md")).open("x", encoding="utf-8", errors="backslashreplace", newline="") as f:
+                f.write(markdown(resultado))
         duracion_total = time.monotonic() - inicio
         medidos = resultado["segundos_por_metodo"]
         no_desglosado = max(0.0, duracion_total - sum(medidos.values()))
@@ -482,9 +523,22 @@ def ejecutar(documentos: Path, salida: Path, opciones: Opciones,
                    opciones_lectura={k: getattr(opciones, k) for k in (
                        "max_bytes", "max_descomprimido", "max_paginas", "max_pixeles", "segundos",
                        "min_caracteres", "max_memoria_mb", "codificacion", "modo_ocr_pdf",
-                       "dpi_pdf", "dpi_min_pdf", "adorno_pt", "adorno_px")})
+                       "dpi_pdf", "dpi_min_pdf", "adorno_pt", "adorno_px", "fondo_pdf", "idiomas")})
+    resumen.update(documentos_por_causa=docs_causa, paginas_por_causa=paginas_causa,
+                   documentos_revision=len(revision), documentos_por_categoria_revision=docs_categoria,
+                   paginas_por_categoria_revision=paginas_categoria, eventos_por_categoria_revision=eventos_categoria)
+    if organizado:
+        with (salida / "revision.md").open("x", encoding="utf-8") as f:
+            f.write("# Revisión documental por ordinal, página y región\n\n")
+            f.write("| Documento | Página | Región | Categoría | Causa | Eventos |\n")
+            f.write("|---:|---:|---:|---|---|---:|\n")
+            for doc in revision:
+                for g in doc["grupos"]:
+                    f.write(f'| {doc["ordinal"]} | {g["pagina"]} | {g["region"]} | {g["categoria"]} | {g["causa"]} | {g["eventos"]} |\n')
+        huellas["revision.md"] = artefactos.digest(salida / "revision.md")
+        resumen.update(esquema=artefactos.ESQUEMA, inventario=inventario, huellas=huellas)
     ingesta.escribir(salida / "resumen.json", resumen)
-    print(json.dumps(resumen), flush=True)
+    print(json.dumps({k: v for k, v in resumen.items() if k not in ("inventario", "huellas")}), flush=True)
     return int(any(e != "leido" for e in estados))
 
 
@@ -498,6 +552,7 @@ def main(argv: list[str] | None = None) -> int:
                   "min_caracteres", "max_memoria_mb", "dpi_pdf", "dpi_min_pdf", "adorno_pt", "adorno_px"):
         p.add_argument("--" + clave.replace("_", "-"), type=int, default=getattr(pred, clave))
     p.add_argument("--codificacion", default=pred.codificacion)
+    p.add_argument("--fondo-pdf", choices=("examinar", "advertir_omitir"), default=pred.fondo_pdf)
     p.add_argument("--modo-ocr-pdf", choices=("optimizado", "original"), default=pred.modo_ocr_pdf)
     p.add_argument("--tesseract", type=Path)
     p.add_argument("--tessdata", type=Path)

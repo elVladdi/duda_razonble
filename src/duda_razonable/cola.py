@@ -8,8 +8,8 @@
 # DESARROLLO     : CHATGPT
 #
 # FECHA CREACIÓN : 2026-12-09
-# ÚLTIMA REVISIÓN: 2026-12-09
-# VERSIÓN        : 0.1.3
+# ÚLTIMA REVISIÓN: 2026-12-12
+# VERSIÓN        : 0.1.4
 #
 # TAREA          : DEV-004
 # REQUERIMIENTOS : RF-01–06,42,51 (parcial)
@@ -27,6 +27,7 @@
 # 2026-12-09  0.1.1     CODEX     AUD004-03: validar diario y recibo antes de modificar la cola.
 # 2026-12-09  0.1.2     CHATGPT   FUNC004-03: separar nombre de carpeta e identificador interno.
 # 2026-12-09  0.1.3     CHATGPT   FUNC004-04: rechazar expedientes sin documentos con evidencia íntegra.
+# 2026-12-12  0.1.4     CHATGPT   MVP-02: interfaz en memoria y recibos del lote.
 # =============================================================================
 """Trabajador secuencial de la cola. La única búsqueda de trabajo enumera Pendientes."""
 
@@ -120,7 +121,11 @@ def leer(ruta: Path) -> dict:
 
 def configurar(archivo: Path) -> tuple[Path, Path, dict]:
     """Valida JSON y topología antes de crear bloqueos o resultados."""
-    datos = leer(archivo)
+    return configurar_datos(leer(archivo), archivo)
+
+
+def configurar_datos(datos: dict, archivo: Path | None = None) -> tuple[Path, Path, dict]:
+    """Comparte las validaciones de configuración con F5 sin crear otro JSON."""
     if (set(datos) - {"entrada", "resultados", *motor.LIMITES}
             or any(type(datos.get(k)) is not str for k in ("entrada", "resultados"))):
         raise motor.Seguridad("configuración inválida")
@@ -128,7 +133,7 @@ def configurar(archivo: Path) -> tuple[Path, Path, dict]:
     if any(type(v) is not int or v <= 0 for v in limites.values()):
         raise motor.Seguridad("límites inválidos")
     cola, base = (ruta_segura(Path(datos[k])) for k in ("entrada", "resultados"))
-    if (motor.dentro(cola, base) or motor.dentro(base, cola) or motor.dentro(archivo, cola)
+    if (motor.dentro(cola, base) or motor.dentro(base, cola) or (archivo is not None and motor.dentro(archivo, cola))
             or not base.is_dir() or not cola.is_dir()):
         raise motor.Seguridad("raíces incompatibles")
     for nombre in ESTADOS:
@@ -344,7 +349,14 @@ def planificar(cola: Path, tx: dict, codigo: int, digest: str | None) -> None:
 
 def ejecutar(config: Path, selector: str | None) -> int:
     """Captura hijos directos, aísla incidencias locales y detiene ante un fallo global."""
-    cola, base, limites = configurar(config)
+    return ejecutar_configurado(*configurar(config), selector)
+
+
+def ejecutar_configurado(cola: Path, base: Path, limites: dict, selector: str | None = None,
+                         informe: dict | None = None) -> int:
+    """Ejecuta el trabajador validado; expone solo recibos de traslados verificados."""
+    informe = {} if informe is None else informe
+    informe.update(recibos=[], recuperados=[])
     pendientes = cola / "Pendientes"
     diario = cola / ".transaccion.json"
     cuentas = dict.fromkeys(CUENTAS, 0)
@@ -355,6 +367,8 @@ def ejecutar(config: Path, selector: str | None) -> int:
             try:
                 tx = leer(diario)
                 finalizar(cola, base, tx)
+                informe["recuperados"].append({"recibo": str(base / tx["lote"] / (tx["corrida"] + ".json")),
+                                               "pendiente_e1": tx["codigo"] != 2})
                 previo = base / tx["lote"] / "resumen.json"
                 guardar(previo, leer(previo) | {"estado": "interrumpido; transacción resuelta"})
             except (KeyError, TypeError, ValueError, OSError, RecursionError):
@@ -364,6 +378,7 @@ def ejecutar(config: Path, selector: str | None) -> int:
                  sorted(pendientes.iterdir(), key=lambda p: p.name))
         cuentas["capturados"] = len(casos)
         lote = base / turno()
+        informe["lote"] = str(lote)
         lote.mkdir(mode=0o700)
         guardar(lote / "resumen.json", dict(estado="en curso", **cuentas))
         try:
@@ -400,10 +415,15 @@ def ejecutar(config: Path, selector: str | None) -> int:
                     except (ValueError, TypeError, KeyError, FileNotFoundError, RecursionError):
                         codigo, digest = 2, None
                 cuentas[finalizar(cola, base, tx, (codigo, digest))] += 1
+                # finalizar ya cotejó manifiesto, copia y recibo antes de quitar diario.
+                recibo = lote / (corrida + ".json")
+                registro = leer(recibo)
+                informe["recibos"].append({"recibo": str(recibo), "registro": registro})
                 print("Casos trasladados:", sum(cuentas[k] for k in ("procesados_0", "procesados_1", "errores")))
         except (ValueError, OSError):
             guardar(lote / "resumen.json", dict(estado="detenido", **cuentas))
             raise
         guardar(lote / "resumen.json", dict(estado="finalizado", **cuentas))
         print(json.dumps(cuentas))
+        informe["cuentas"] = cuentas.copy()
     return int(any(cuentas[k] for k in ("procesados_1", "errores", "intervencion")))

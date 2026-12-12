@@ -7,7 +7,7 @@
 # DESARROLLO     : CHATGPT
 # FECHA CREACIÓN : 2026-12-09
 # ÚLTIMA REVISIÓN: 2026-12-12
-# VERSIÓN        : 0.2.1
+# VERSIÓN        : 0.2.2
 # TAREA          : MVP-02
 # REQUERIMIENTOS : RF-07–08,12–16,47 (parcial)
 # EXPERIMENTO    : E2–E4
@@ -21,6 +21,7 @@
 # 2026-12-09  0.1.0     CHATGPT   Primera alternativa experimental basada en reglas.
 # 2026-12-12  0.2.0     CHATGPT   Pruebas focalizadas de lote y procedencia.
 # 2026-12-12  0.2.1     CHATGPT   Compatibilidad del adaptador de prueba con progreso.
+# 2026-12-12  0.2.2     CHATGPT   Corridas masivas con nombres originales.
 # =============================================================================
 """Pruebas focalizadas del bloque 02; no repiten E1 ni procesan expedientes reales."""
 
@@ -227,7 +228,7 @@ class PruebasCorreccion01(unittest.TestCase):
         e2 = self.lote("e2")
         viejos = {}
         for nombre in self.nombres:
-            p = self.base / nombre / "e1" / a["corrida"] / "datos" / "000001.json"
+            p = self.base / nombre / "e1" / a["corrida"] / "datos" / "Sin_clasificar" / "sub" / "a.txt.json"
             viejos[p] = p.read_bytes()
             self.assertEqual(self.marca(nombre, "e2", e2)["entradas"]["e1"], a["corrida"])
         b = self.lote("e1")
@@ -240,7 +241,7 @@ class PruebasCorreccion01(unittest.TestCase):
         for n, nombre in enumerate(self.nombres, 1):
             self.assertEqual(self.marca(nombre, "e3", e3)["entradas"], {"e2": e2["corrida"], "e1": a["corrida"]})
             self.assertEqual(self.marca(nombre, "e4", e4)["entradas"]["e3"], e3["corrida"])
-            p = self.base / nombre / "e4" / e4["corrida"] / "datos" / "000001.json"
+            p = self.base / nombre / "e4" / e4["corrida"] / "datos" / "Sin_clasificar" / "sub" / "a.txt.json"
             documento = json.loads(p.read_text(encoding="utf-8"))
             self.assertEqual(documento["registros"][0]["campos"]["monto"]["original"], str(n))
         bloque = self.lote("bloque02")
@@ -276,7 +277,7 @@ class PruebasCorreccion01(unittest.TestCase):
     def test_integridad_y_raices(self) -> None:
         """Rechaza una entrada E1 alterada sin afectar al vecino y detiene raíz solapada."""
         e1 = self.lote("e1")
-        p = self.base / self.nombres[0] / "e1" / e1["corrida"] / "datos" / "000001.json"
+        p = self.base / self.nombres[0] / "e1" / e1["corrida"] / "datos" / "Sin_clasificar" / "sub" / "a.txt.json"
         p.write_bytes(p.read_bytes() + b" ")
         e2 = self.lote("e2")
         self.assertEqual(e2["conteos"]["fallidos"], 1)

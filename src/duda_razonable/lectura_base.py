@@ -9,7 +9,7 @@
 #
 # FECHA CREACIÓN : 2026-12-09
 # ÚLTIMA REVISIÓN: 2026-12-12
-# VERSIÓN        : 0.2.0
+# VERSIÓN        : 0.3.0
 #
 # TAREA          : DEV-005 / MVP-02
 # REQUERIMIENTOS : RF-06,09–11 (parcial)
@@ -26,6 +26,7 @@
 # 2026-12-09  0.1.0     CODEX     Primera iteración ejecutable de E1.
 # 2026-12-09  0.1.1     CODEX     AUD005-01: cuota configurable del job por archivo.
 # 2026-12-12  0.2.0     CHATGPT   Opciones experimentales y medición exclusiva por método.
+# 2026-12-12  0.3.0     CHATGPT   Relaciones OCR privadas y opción de fondo.
 # =============================================================================
 """Tipos internos de la iteración E1 y lectura de imágenes en coordenadas de píxel."""
 
@@ -62,6 +63,7 @@ class Opciones:
     dpi_min_pdf: int = 72
     adorno_pt: int = 12
     adorno_px: int = 48
+    fondo_pdf: str = "examinar"
 
 
 class Incidencia(ValueError):
@@ -133,6 +135,7 @@ class Lectura:
         self.tiempos: dict[str, float] = {}
         self._mediciones: list[list[float]] = []
         self.eventos_pdf: list[dict] = []
+        self.relaciones_ocr: list[dict] = []
 
     @contextmanager
     def medir(self, metodo: str):
@@ -182,7 +185,7 @@ class Lectura:
                 estado = "leido" if self.bloques else "sin_texto"
         return dict(formato=self.formato, estado=estado, bloques=self.bloques,
                     incidencias=self.incidencias, segundos_por_metodo=self.tiempos,
-                    eventos_pdf=self.eventos_pdf)
+                    eventos_pdf=self.eventos_pdf, relaciones_ocr=self.relaciones_ocr)
 
 
 def leer_imagen(datos: bytes, lectura: Lectura, lugar: dict) -> None:
@@ -217,6 +220,8 @@ def validar_opciones(opciones: Opciones) -> None:
     """Rechaza modos, límites y DPI incoherentes antes de abrir documentos."""
     import codecs
 
+    if opciones.fondo_pdf not in ("examinar", "advertir_omitir"):
+        raise ValueError("modo fondo inválido")
     if opciones.modo_ocr_pdf not in ("optimizado", "original"):
         raise ValueError("modo PDF inválido")
     if (type(opciones.dpi_min_pdf) is not int or type(opciones.dpi_pdf) is not int

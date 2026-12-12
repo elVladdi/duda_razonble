@@ -7,7 +7,7 @@
 # DESARROLLO     : CHATGPT
 # FECHA CREACIÓN : 2026-12-12
 # ÚLTIMA REVISIÓN: 2026-12-12
-# VERSIÓN        : 0.1.0
+# VERSIÓN        : 0.1.1
 # TAREA          : MVP-02 corrección 03
 # REQUERIMIENTOS : RF-06–13,14–16 (parcial)
 # EXPERIMENTO    : E1–E4
@@ -19,6 +19,7 @@
 # -----------------------------------------------------------------------------
 # Fecha       Versión   Autor     Descripción
 # 2026-12-12  0.1.0     CHATGPT   AUDMVP02-01/02/03.
+# 2026-12-12  0.1.1     CHATGPT   Compatibilidad de rutas y revisión de geometría.
 # =============================================================================
 """Verifica los tres hallazgos sin motores PDF/OCR reales ni datos reservados."""
 
@@ -157,7 +158,8 @@ class PruebasCorreccion03(unittest.TestCase):
                 self.assertEqual(ocr["900"]["caja_pt"], [51, 51, 59, 59])
                 self.assertEqual(ocr["nuevo"]["caja_pt"], [65, 65, 75, 75])
                 conflictos = [i["localizador"] for i in lector.incidencias if i["causa"] == "conflicto_ocr_nativo"]
-                self.assertEqual(len(conflictos), 2)
+                self.assertEqual(len(conflictos), 1)
+                self.assertTrue(any(i["causa"] == "revision_ocr_nativo" for i in lector.incidencias))
                 self.assertEqual(conflictos[0]["ocr"]["texto"], "900")
                 self.assertEqual(conflictos[0]["nativas"][0]["texto"], "100")
                 self.assertEqual(conflictos[0]["pagina"], 1)
@@ -192,17 +194,17 @@ class PruebasCorreccion03(unittest.TestCase):
             resumen = json.loads((e1 / "datos" / "resumen.json").read_text(encoding="utf-8"))
             self.assertEqual(resumen["por_estado"], {"parcial": 1})
             self.assertEqual(resumen["por_causa"]["cobertura_pdf_no_verificada"], 1)
-            antes = (e1 / "datos" / "000001.json").read_bytes()
+            antes = (e1 / "datos" / "Sin_clasificar" / "a.pdf.json").read_bytes()
             with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
                 self.assertEqual(modulo["ejecutar"](cfg | {"etapa": "bloque02"}), 1)
             for etapa in ("e2", "e3", "e4"):
                 corrida, = (base / etapa).iterdir()
-                resultado = json.loads((corrida / "datos" / "000001.json").read_text(encoding="utf-8"))
+                resultado = json.loads((corrida / "datos" / "Sin_clasificar" / "a.pdf.json").read_text(encoding="utf-8"))
                 self.assertEqual(resultado["estado_e1"], "parcial")
                 self.assertEqual(resultado["incidencias_e1"], esperado["incidencias"])
                 if etapa == "e4":
                     self.assertEqual(resultado["registros"][0]["estado_validacion"], "parcial")
-            self.assertEqual((e1 / "datos" / "000001.json").read_bytes(), antes)
+            self.assertEqual((e1 / "datos" / "Sin_clasificar" / "a.pdf.json").read_bytes(), antes)
             self.assertEqual(fuente.read_bytes(), b"%PDF-fixture")
 
     def test_relacion_tabular_y_cabeceras(self) -> None:

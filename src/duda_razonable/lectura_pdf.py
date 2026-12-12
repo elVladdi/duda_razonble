@@ -9,7 +9,7 @@
 #
 # FECHA CREACIÓN : 2026-12-09
 # ÚLTIMA REVISIÓN: 2026-12-12
-# VERSIÓN        : 0.3.0
+# VERSIÓN        : 0.4.0
 #
 # TAREA          : DEV-005 / MVP-02
 # REQUERIMIENTOS : RF-06,09–11 (parcial)
@@ -26,11 +26,14 @@
 # 2026-12-09  0.1.0     CODEX     Primera iteración ejecutable de E1.
 # 2026-12-12  0.2.0     CHATGPT   OCR regional, exclusiones explícitas y DPI acotado.
 # 2026-12-12  0.3.0     CHATGPT   AUDMVP02-01/02: cobertura y equivalencia conservadora.
+# 2026-12-12  0.4.0     CHATGPT   Correspondencia local y fondo candidato explícito.
 # =============================================================================
 """Combina evidencia nativa con OCR por página sin sustituir la transcripción nativa."""
 
 import io
 import math
+import unicodedata
+from difflib import SequenceMatcher
 
 from duda_razonable.lectura_base import Lectura
 
@@ -104,6 +107,13 @@ def regiones_pdf(pagina, lectura: Lectura, nativas: list, escasa: bool,
                 region["regla"] = "adorno_pequeno_heuristico"
                 registrar_region(lectura, region, "adorno_pequeno_heuristico", "no_verificada")
                 continue
+            # No se conoce la naturaleza del fondo por geometría. Solo una
+            # opción explícita permite omitirlo, siempre con revisión pendiente.
+            if (o.fondo_pdf == "advertir_omitir" and area(r) >= .8 * area(visible)
+                    and sum(interseccion(r, w["caja_pt"]) is not None for w in nativas) >= 8):
+                region["regla"] = "fondo_candidato"
+                registrar_region(lectura, region, "fondo_candidato", "no_verificada")
+                continue
         regiones.append(region)
     if escasa:
         regiones.insert(0, lugar | {"region": 0, "caja_pt": visible, "caja_visible_pt": visible,
@@ -112,30 +122,143 @@ def regiones_pdf(pagina, lectura: Lectura, nativas: list, escasa: bool,
     return regiones
 
 
+def centro(r: tuple) -> tuple:
+    """Centro y altura en puntos de página."""
+    return ((r[0]+r[2])/2, (r[1]+r[3])/2, r[3]-r[1])
+
+
+def afinidad(a: tuple, b: tuple) -> float:
+    """Solapamiento relativo a caja menor, acotado por proximidad en la línea."""
+    i = interseccion(a, b)
+    if i is None or min(area(a), area(b)) <= 0:
+        return 0.0
+    x, y, h = centro(a)
+    u, v, k = centro(b)
+    if abs(y-v) > .5*max(h, k) or abs(x-u) > .5*max(a[2]-a[0], b[2]-b[0]):
+        return 0.0
+    return area(i)/min(area(a), area(b))
+
+
 def equivalentes(a: dict, b: dict) -> bool:
-    """Solo texto exactamente igual y solapamiento de al menos 80% de ambas cajas."""
-    i = interseccion(a["caja_pt"], b["caja_pt"])
-    return (i is not None and bool(a["texto"]) and a["texto"] == b["texto"]
-            and area(i) >= .8 * max(area(a["caja_pt"]), area(b["caja_pt"])))
+    """Equivalencia exacta, con contención o intersección suficiente de caja menor."""
+    return bool(a["texto"]) and a["texto"] == b["texto"] and afinidad(a["caja_pt"], b["caja_pt"]) >= .8
+
+
+def misma_linea(a: tuple, b: tuple) -> bool:
+    """Proximidad vertical relativa a la altura, sin inferir columnas."""
+    _, y, h = centro(a)
+    _, v, k = centro(b)
+    return abs(y-v) <= .6*max(h, k)
+
+
+def letras(texto: str | None) -> str:
+    """Normalización auxiliar solo alfabética; nunca acredita igualdad de cifras."""
+    if not texto or not texto.isalpha():
+        return ""
+    return "".join(c for c in unicodedata.normalize("NFD", texto.casefold())
+                   if not unicodedata.combining(c))
+
+
+def union(a: tuple, b: tuple) -> tuple:
+    """Rectángulo que contiene dos palabras vecinas."""
+    return (min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3]))
+
+
+def segmentacion(actual: dict, nativas: list, vecinos: list) -> list:
+    """Detecta solo parejas alfabéticas adyacentes; conserva ambas segmentaciones."""
+    t = actual["texto"]
+    r = actual["caja_pt"]
+    if not t or not t.isalpha():
+        return []
+    candidatos = sorted((w for w in nativas if misma_linea(r, w["caja_pt"])
+                         and w["texto"] and w["texto"].isalpha()), key=lambda w: w["caja_pt"][0])
+    for a, b in zip(candidatos, candidatos[1:]):
+        x, y = a["caja_pt"], b["caja_pt"]
+        if (a["texto"]+b["texto"] == t and y[0]-x[2] <= max(x[3]-x[1], y[3]-y[1])
+                and afinidad(r, union(x, y)) >= .8):
+            return [a, b]
+    for v in vecinos:
+        if not v["texto"] or not v["texto"].isalpha() or not misma_linea(r, v["caja_pt"]):
+            continue
+        a, b = sorted((actual, v), key=lambda w: w["caja_pt"][0])
+        combinado = a["texto"]+b["texto"]
+        caja_combinada = union(a["caja_pt"], b["caja_pt"])
+        if b["caja_pt"][0]-a["caja_pt"][2] > max(r[3]-r[1], v["caja_pt"][3]-v["caja_pt"][1]):
+            continue
+        encontrados = [w for w in candidatos if w["texto"] == combinado
+                       and afinidad(caja_combinada, w["caja_pt"]) >= .8]
+        if len(encontrados) == 1:
+            return encontrados
+    return []
 
 
 def conservar_palabra(lectura: Lectura, palabra: dict, punto: dict, rect: tuple,
-                      nativas: list, reconocidas: dict) -> None:
-    """No oculta contradicciones: conserva OCR y localiza las dos lecturas."""
-    actual = {"texto": palabra["texto"], "caja_pt": rect}
+                      nativas: list, reconocidas: dict, vecinos: list = ()) -> None:
+    """Asocia localmente, sin convertir reconocimiento parecido en igualdad."""
+    actual = {"texto": palabra["texto"], "caja_pt": rect,
+              "confianza": palabra.get("confianza"), "orden": palabra.get("orden")}
     solapadas = [w for w in nativas if interseccion(rect, w["caja_pt"]) is not None]
-    conflictos = [w for w in solapadas if not equivalentes(actual, w)]
-    if conflictos:
-        lectura.incidencia("conflicto_ocr_nativo", punto | {"caja_pt": rect,
-                          "ocr": actual, "nativas": conflictos})
-    elif any(equivalentes(actual, w) for w in solapadas):
+    cercanas = sorted(((afinidad(rect, w["caja_pt"]), w) for w in solapadas),
+                      key=lambda par: par[0], reverse=True)
+    iguales = [w for s, w in cercanas if s >= .8 and equivalentes(actual, w)]
+    # Un vecino apenas solapado no contradice una correspondencia exacta;
+    # otra caja con apoyo geométrico comparable impide deduplicar.
+    competidoras = [w for s, w in cercanas if s >= .8 and w not in iguales]
+    relacion, candidatas = None, []
+    if len(iguales) == 1 and not competidoras:
+        relacion, candidatas = "equivalencia_textual", iguales
+        lectura.relaciones_ocr.append(punto | {"categoria": relacion, "ocr": actual, "nativas": candidatas})
         return
-    # No suprimir un conflicto nativo por otra observación OCR equivalente:
-    # la primera observación ya conserva el texto y las cajas en el artefacto.
+    partes = segmentacion(actual, solapadas, vecinos) if solapadas else []
+    if partes:
+        relacion, candidatas = "segmentacion", partes
+    elif cercanas and cercanas[0][0] >= .65 and (len(cercanas) == 1 or cercanas[0][0]-cercanas[1][0] >= .2):
+        w = cercanas[0][1]
+        t, u = letras(actual["texto"]), letras(w["texto"])
+        candidatas = [w]
+        if actual["texto"] == w["texto"]:
+            relacion = "geometria_ambigua"
+        elif t and u and t == u:
+            relacion = "tipografica"
+        elif t and u and min(len(t), len(u)) >= 4 and SequenceMatcher(None, t, u, autojunk=False).ratio() >= .8:
+            relacion = "reconocimiento_probable"
+        else:
+            relacion = "material"
+    elif solapadas:
+        relacion, candidatas = "correspondencia_ambigua", solapadas
+    else:
+        # Desplazamiento de línea: solo indicio con secuencia vecina corroborada,
+        # nunca deduplicación por texto fuera de la caja.
+        x, y, h = centro(rect)
+        proximas = [w for w in nativas if w["texto"] == actual["texto"]
+                    and abs(centro(w["caja_pt"])[1]-y) <= 2*h
+                    and abs(centro(w["caja_pt"])[0]-x) <= 2*h]
+        if len(proximas) == 1:
+            w = proximas[0]
+            u, v, _ = centro(w["caja_pt"])
+            for vecino in vecinos:
+                vx, vy, vh = centro(vecino["caja_pt"])
+                if not misma_linea(rect, vecino["caja_pt"]):
+                    continue
+                if any(n["texto"] == vecino["texto"] and n != w
+                       and abs(centro(n["caja_pt"])[0]-(vx+u-x)) <= h
+                       and abs(centro(n["caja_pt"])[1]-(vy+v-y)) <= h for n in nativas):
+                    relacion, candidatas = "linea_desplazada", proximas
+                    break
+    if relacion:
+        evidencia = punto | {"caja_pt": rect, "ocr": actual, "nativas": candidatas,
+                             "categoria_discrepancia": relacion}
+        # Mantener incidencias, incluso si son probables diferencias tipográficas.
+        lectura.incidencia("conflicto_ocr_nativo" if relacion == "material" else "revision_ocr_nativo", evidencia)
     previas = reconocidas.setdefault(palabra["texto"], [])
-    if any(equivalentes(actual, w) for w in previas):
+    # Para OCR/OCR mantener el criterio anterior más estricto.
+    duplicado = next((w for w in previas if (i := interseccion(rect, w["caja_pt"])) is not None
+                     and area(i) >= .8 * max(area(rect), area(w["caja_pt"]))), None)
+    if duplicado is not None:
+        lectura.relaciones_ocr.append(punto | {"categoria": "equivalencia_ocr",
+                                               "ocr": actual, "ocr_previo": duplicado})
         return
-    previas.append(actual)
+    previas.append(actual | {"localizador": punto})
     lectura.bloque("ocr", punto | {"caja_pt": list(rect)},
                    **{k: v for k, v in palabra.items() if k != "caja"})
 
@@ -247,11 +370,17 @@ def pagina_pdf(pagina, lectura: Lectura) -> None:
                         pendientes = dict.fromkeys(pendientes, "ocr_sin_examen_acreditado")
                     else:
                         pendientes[n] = "ocr_sin_examen_acreditado"
+                observadas = []
                 for palabra in palabras:
                     i, j, k, l = palabra["caja"]
                     rect = (x0+(a+i)*sx, y0+(b+j)*sy, x0+(a+k)*sx, y0+(b+l)*sy)
                     if interseccion(rect, visible) is not None:
-                        conservar_palabra(lectura, palabra, punto, rect, nativas, reconocidas)
+                        observadas.append((palabra, rect))
+                for indice, (palabra, rect) in enumerate(observadas):
+                    vecinos = [{"texto": v["texto"], "caja_pt": r, "confianza": v.get("confianza")}
+                               for j, (v, r) in enumerate(observadas[max(0, indice-1):indice+2], max(0, indice-1))
+                               if j != indice and v.get("orden", [])[:3] == palabra.get("orden", [])[:3]]
+                    conservar_palabra(lectura, palabra, punto, rect, nativas, reconocidas, vecinos)
                 if reconocido:
                     examinadas[r] = (n, recortada)
     finally:
