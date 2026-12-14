@@ -4,6 +4,8 @@
 **Destinatario:** desarrollador que recibe el proyecto sin conocimiento previo.
 Guía de operación y protocolo de comparación: [P02](p02.md). Marco de la alternativa: [README](README.md). Estándar: [CODING_STANDARDS.md](../../CODING_STANDARDS.md).
 
+Esta guía describe el **cliente de inferencia VLM-003**, conservado en VLM-004. Para la preparación automática de PDF y el flujo integrado P03, consultar [P03 — preparación PDF](p03.md). Los diagramas de esta guía corresponden al cliente, no al nuevo módulo.
+
 ## 1. Alcance y responsabilidades
 
 El cliente es un instrumento de diagnóstico, no un pipeline de expedientes. Realiza una inferencia independiente por ejecución. Python valida configuración y archivos ya preparados, compone una solicitud, consulta la identidad del modelo local, transporta los datos y registra la evidencia. Ollama ejecuta el VLM; este genera texto a partir de la instrucción y las entradas. El especialista coteja filas, campos, totales, moneda y omisiones fuera del código. No hay cálculo o validación aritmética de la tabla en esta iteración; un total generado por el VLM es texto extraído o generado, no un cálculo verificado.
@@ -14,7 +16,8 @@ El cliente es un instrumento de diagnóstico, no un pipeline de expedientes. Rea
 | Probado en CI (VLM-003) | Seis pruebas con API simulada y archivos temporales; no inferencia, decodificación de imagen ni F5 real en CI. |
 | Auditado | [Dictamen VLM-003](../../agents/tasks/VLM-003/audit-response.md): conformidad técnica del instrumento bajo precondiciones, no certificación de calidad documental. |
 | Experimentación real previa registrada | [P02-B4](../../agents/tasks/VLM-003/p02-b4-results.md), [P02-A-API](../../agents/tasks/VLM-003/p02-a-api-results.md) y [P02-C-API](../../agents/tasks/VLM-003/p02-c-api-results.md): consultar esos registros para el cotejo y límites de evidencia. VLM-003A no repite las corridas ni modifica sus datos. |
-| Propuesto, no implementado | Preparación PDF, inventario, control de cobertura, clasificación/segmentación, extracción a contrato, contraste y aritmética verificada, revisión por expediente. No iniciar VLM-004 desde esta tarea. |
+| Incorporado en VLM-004 (separado del cliente) | Preparación PDF por página, cobertura mecánica y enlace opcional a una consulta: [P03](p03.md). |
+| Propuesto, no implementado | Inventario de expedientes, clasificación/segmentación, extracción a contrato, contraste y aritmética verificada, revisión por expediente. |
 
 ## 2. Mapa de archivos y dependencias
 
@@ -285,7 +288,7 @@ El registro se inicia en preparar y se completa por mutación en comprobar_model
 | segundos_timeout_socket | integer | Siempre; timeout en segundos. |
 | sha256_prompt | string | Siempre; SHA-256 hexadecimal de bytes originales del prompt. |
 | sha256_texto, sha256_imagen | string o null | Siempre; SHA-256 de bytes originales leídos, null si modalidad no usada. |
-| sha256_prompt_enviado | string | Siempre; SHA-256 del string compuesto, recodificado UTF-8; no del cuerpo JSON ni de la imagen. |
+| sha256_prompt_enviado | string | Siempre; SHA-256 del string compuesto, recodificado UTF-8 antes de preflight; acredita contenido preparado, no transmisión por sí solo (existe aunque no se llegue a generate). No es huella del cuerpo JSON ni de la imagen. |
 | stream | boolean | Siempre false. |
 | verificacion_modelo | string | Solo si preflight supera comprobaciones; valor tags_size_positivo_y_show_model_info_sin_indicadores_remotos. |
 | capabilities | array[string] o null nominal | Se añade tras preflight exitoso, si no está disponible queda null. No es un validador de capacidades. |
@@ -356,7 +359,7 @@ La vista error puede contener metadatos parciales del preflight y no contener re
 }
 ```
 
-Un resultado con response válido puede registrar done=false, null o length y retornar 0. Si response no es str, se conserva objeto API y se registra error; no se escribe respuesta.txt. Si falla JSON después del texto, queda posible archivo parcial o texto sin registro, código 1. No inventar ausencia de campo como cero o cadena vacía. El programa no verifica semántica de los valores arbitrarios devueltos por el servidor.
+Un resultado con response válido puede retornar 0 aunque done=false o done ausente/null; independientemente, done_reason=length indica parada por límite informado. Si response no es str, se conserva objeto API y se registra error; no se escribe respuesta.txt. Si falla JSON después del texto, queda posible archivo parcial o texto sin registro, código 1. No inventar ausencia de campo como cero o cadena vacía. El programa no verifica semántica de los valores arbitrarios devueltos por el servidor.
 
 ## 6. Ejecución y depuración por condición
 
@@ -420,9 +423,9 @@ No hay reintento automático. Cambiar configuración o modo solo entre corridas.
 
 Comando focalizado (para cambios funcionales futuros autorizados): "py -3.11 -m unittest discover -s tests -p test_vlm_prueba.py -v". VLM-003A es documental; su evidencia debe comprobar AST sin docstrings y control formal focalizado, no reproducir inferencias ni suites históricas. Los docstrings e información de --help cambian por diseño; no afirmar identidad binaria/introspectiva. El verificador formal comprueba estructura, no la coherencia semántica de esta guía.
 
-## 9. Evolución propuesta, no implementada
+## 9. Evolución propuesta del pipeline de expedientes (no implementado)
 
-Este diagrama es una **propuesta conceptual**, no el flujo actual ni una autorización para desarrollar VLM-004. Los contratos, herramientas y criterios se definirán en sus encargos y auditorías. Mantener la Alternativa A independiente del MVP y la decisión final humana.
+Este diagrama es una **propuesta conceptual de expediente**, no el flujo actual. La preparación PDF individual ya dispone de módulo VLM-004; los demás componentes requieren encargos específicos. Los contratos, herramientas y criterios se definirán en sus encargos y auditorías. Mantener la Alternativa A independiente del MVP y la decisión final humana.
 
 ```mermaid
 flowchart TD
@@ -438,7 +441,7 @@ flowchart TD
 
 Puntos de extensión, **solo cuando se autoricen**:
 
-- Preparación de representaciones: antes de preparar; nuevo módulo con contratos de página/archivo y huellas, no cargar PDF en el cliente ni alterar originales.
+- Preparación de representaciones: VLM-004 implementa módulo separado con contratos de página/archivo y huellas ([P03](p03.md)); futuras ampliaciones no deben cargar PDF en el cliente ni alterar originales.
 - Transporte/modelo: api y comprobar_modelo son fronteras naturales de adaptación; conservar verificación local, no introducir endpoints remotos sin decisión de seguridad.
 - Modo/configuración: preparar es el lugar de validación y composición; versionar cambios del contrato y preservar comparabilidad de P02.
 - Registro: ejecutar y escribir separan persistencia de inferencia; cualquier nuevo esquema debe preservar evidencia previa y distinguir datos extraídos de cálculos. No reinterpretar corridas históricas.

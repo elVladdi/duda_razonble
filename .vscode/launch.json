@@ -9,6 +9,15 @@
       "cwd": "${workspaceFolder}",
       "console": "integratedTerminal",
       "justMyCode": true
+    },
+    {
+      "name": "VLM-004 — preparar PDF",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/scripts/vlm_preparar_pdf.py",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": true
     }
   ]
 }

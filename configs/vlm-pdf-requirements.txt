@@ -1,0 +1,28 @@
+# =============================================================================
+# PROYECTO       : Evaluación Documental en Duda Razonable
+# ARCHIVO        : vlm-pdf-requirements.txt
+# COMPONENTE     : Dependencia aislada de preparación PDF
+# OBJETIVO       : Fijar la versión de PyMuPDF para P03.
+#
+# AUTOR          : Vladmir Molleapasa
+# DESARROLLO     : CHATGPT
+#
+# FECHA CREACIÓN : 2026-12-14
+# ÚLTIMA REVISIÓN: 2026-12-14
+# VERSIÓN        : 0.1.0
+#
+# TAREA          : VLM-004
+# REQUERIMIENTOS : No aplica
+# EXPERIMENTO    : P03
+#
+# ENTRADAS       : Wheel local compatible con Python 3.11 Windows x64.
+# SALIDAS        : Instalación local explícita previa, no automática.
+# DEPENDENCIAS   : pip y almacenamiento autorizado de wheels.
+# RESTRICCIONES  : No modificar pyproject.toml ni uv.lock; no instalar en ejecución.
+#
+# HISTORIAL DE MODIFICACIONES
+# -----------------------------------------------------------------------------
+# Fecha       Versión   Autor     Descripción
+# 2026-12-14  0.1.0     CHATGPT   Implementación inicial de VLM-004.
+# =============================================================================
+PyMuPDF==1.26.7

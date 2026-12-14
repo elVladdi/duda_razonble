@@ -11,7 +11,7 @@
 # ÚLTIMA REVISIÓN: 2026-12-14
 # VERSIÓN        : 0.1.0
 #
-# TAREA          : VLM-003A
+# TAREA          : VLM-004
 # REQUERIMIENTOS : No aplica
 # EXPERIMENTO    : P02
 #
@@ -25,6 +25,7 @@
 # Fecha       Versión   Autor     Descripción
 # 2026-12-14  0.1.0     CHATGPT   Primera iteración local de VLM-003.
 # 2026-12-14  0.1.0     CHATGPT   VLM-003A: documentación técnica sin cambio de versión ejecutable.
+# 2026-12-14  0.1.0     CHATGPT   VLM-004: precisiones documentales de auditoría, sin cambio funcional.
 # =============================================================================
 """Cliente de una consulta experimental a Ollama local (VLM-003/P02).
 
@@ -248,7 +249,8 @@ def preparar(config: dict) -> tuple[dict, dict, Path]:
         # Solo se valida firma; conservar bytes para la huella antes de codificar.
         solicitud["images"] = [base64.b64encode(imagen).decode("ascii")]
     # Registro inicial: identidad y SHA-256 de fuentes efectivamente leídas.
-    # La huella del prompt enviado se calcula tras decodificar/concatenar;
+    # sha256_prompt_enviado acredita contenido preparado tras decodificar/
+    # concatenar antes de preflight; no prueba transmisión efectiva.
     # null y metadatos_no_disponibles no presuponen valores de inferencia.
     registro = {
         "esquema": 1, "version_script": VERSION,
@@ -339,7 +341,8 @@ def ejecutar(config: dict) -> int:
     config: dict leído por main; preparar valida y construye payload y registro.
     Crea carpeta exclusiva en la raíz externa, comprueba modelo local, llama
     a generate una sola vez y guarda la respuesta textual y el JSON de evidencia.
-    Devuelve 0 si guarda ambos (aunque done sea falso/ausente o length), 1 ante
+    Devuelve 0 si guarda ambos, incluso con done falso/ausente o con
+    done_reason=length; 1 ante
     fallos previstos de API/modelo/persistencia, 2 si preparación o creación
     de carpeta falla. No evalúa exactitud ni completitud.
     Los bloques except delimitan los errores previstos; excepciones no

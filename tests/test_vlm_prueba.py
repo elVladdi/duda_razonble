@@ -9,9 +9,9 @@
 #
 # FECHA CREACIÓN : 2026-12-14
 # ÚLTIMA REVISIÓN: 2026-12-14
-# VERSIÓN        : 0.1.0
+# VERSIÓN        : 0.1.1
 #
-# TAREA          : VLM-003A
+# TAREA          : VLM-004
 # REQUERIMIENTOS : No aplica
 # EXPERIMENTO    : P02
 #
@@ -25,6 +25,7 @@
 # Fecha       Versión   Autor     Descripción
 # 2026-12-14  0.1.0     CHATGPT   Verificación focalizada de VLM-003.
 # 2026-12-14  0.1.0     CHATGPT   VLM-003A: alcance y contratos de pruebas documentados.
+# 2026-12-14  0.1.1     CHATGPT   VLM-004: seleccionar perfil original entre varios.
 # =============================================================================
 """Pruebas focalizadas del cliente VLM-003, sin ejecución de Ollama real.
 
@@ -297,7 +298,8 @@ class PruebasVLM(unittest.TestCase):
         VS Code ni depurador; no ejecuta inferencia.
         """
         launch = json.loads((RAIZ / ".vscode/launch.json").read_text(encoding="utf-8"))
-        f5, = launch["configurations"]
+        # VLM-004 añade otro perfil; comprobar el anterior por su identidad.
+        f5, = [p for p in launch["configurations"] if p["name"] == "VLM-003 — prueba local"]
         self.assertEqual(f5["program"], "${workspaceFolder}/scripts/vlm_prueba.py")
         self.assertEqual(f5["cwd"], "${workspaceFolder}")
         self.assertNotIn("args", f5)
