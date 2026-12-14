@@ -1,0 +1,11 @@
+# VLM-003 — respuesta de desarrollo, iteración 01
+
+Fecha: 2026-12-14. Desarrollo: CHATGPT. Versión 0.1.0. Estado: candidato, no aprobado.
+
+Se implementó un cliente Python independiente (scripts/vlm_prueba.py) para ejecutar el mismo prompt con texto, imagen o ambos, invocar /api/generate sin historial y guardar respuesta original, motivo de parada, métricas, parámetros e identidad del modelo. No se incorporaron dependencias nuevas. Se registró la asignación VLM-003 en el verificador documental; no se modificaron sus criterios. Prompt de P02 fijado en p02-prompt.txt. Comandos en docs/vlm-direct/p02.md.
+
+Evidencia previa reportada por dirección (resumen sin datos de operación): Windows, i9-14900HX, 31.73 GiB de RAM, RTX 5060 Laptop con 8151 MiB, Ollama 0.40.19; Qwen3-VL-8B-Instruct Q4_K_M, ID corto 70e58e37beb1. P01: entrada visual aceptada, identificación favorable con errores de fidelidad. P02-A: 179/180 campos correctos según cotejo previo; P02-B.1: 10 filas completas; B.2: 19 filas completas y 178 campos completos correctos, segunda intervención en misma sesión; B.3: solo una fila completa tras modificar contexto y límite de salida. No se conoce motivo de parada. Los originales y respuestas íntegras con datos reales permanecen en almacenamiento privado; no se reproducen aquí. Validación offline no acreditada.
+
+Comprobaciones: creación remota de archivos confirmada por GitHub; revisión estática de encabezado, docstrings, rutas y solicitud API; no se ha ejecutado el verificador, Ruff ni pruebas de integración. El intento de consultar el remoto desde el entorno de ejecución aislado (git ls-remote) falló por resolución DNS; no se dispone de Ollama ni de acceso al Windows del usuario. No certificar funcionamiento, cumplimiento integral ni causa de truncamiento. Próxima prueba: P02-B4 con salida externa nueva; registrar métricas. Pruebas automatizadas y revisión independiente pendientes antes de aprobar o integrar.
+
+Rama: dev/VLM-003-pruebas-locales. Base experimental/vlm-direct; no se toca main ni experimental/mvp. Commit de implementación 35268262cbae7c48a0cfd0b3fc5b63e2b9631023. PR se abrirá para revisión hacia la rama experimental. RF/E de gobierno no asignados a este prototipo.
