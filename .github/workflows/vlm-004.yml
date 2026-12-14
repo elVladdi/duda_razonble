@@ -1,0 +1,111 @@
+# =============================================================================
+# PROYECTO       : Evaluación Documental en Duda Razonable
+# ARCHIVO        : vlm-004.yml
+# COMPONENTE     : CI focalizada de preparación PDF
+# OBJETIVO       : Verificar P03 y la regresión directamente afectada de F5.
+#
+# AUTOR          : Vladmir Molleapasa
+# DESARROLLO     : CHATGPT
+#
+# FECHA CREACIÓN : 2026-12-14
+# ÚLTIMA REVISIÓN: 2026-12-14
+# VERSIÓN        : 0.1.0
+#
+# TAREA          : VLM-004
+# REQUERIMIENTOS : No aplica
+# EXPERIMENTO    : P03
+#
+# ENTRADAS       : SHA de rama, dependencia fijada y fixtures mínimos.
+# SALIDAS        : Logs de pruebas, identidad y control documental.
+# DEPENDENCIAS   : Windows x64, Python 3.11 y PyMuPDF fijado.
+# RESTRICCIONES  : Sin datos reales, Ollama ni modelos; instalar solo en CI.
+#
+# HISTORIAL DE MODIFICACIONES
+# -----------------------------------------------------------------------------
+# Fecha       Versión   Autor     Descripción
+# 2026-12-14  0.1.0     CHATGPT   CI focalizada VLM-004.
+# =============================================================================
+name: VLM-004 focalizado
+on:
+  push:
+    branches: [experimental/vlm-direct]
+    paths:
+      - 'scripts/vlm_preparar_pdf.py'
+      - 'tests/test_vlm_preparar_pdf.py'
+      - 'configs/vlm-pdf-requirements.txt'
+      - 'configs/vlm-pdf.example.json'
+      - '.github/workflows/vlm-004.yml'
+permissions:
+  contents: read
+jobs:
+  verificar:
+    runs-on: windows-2025
+    timeout-minutes: 8
+    env:
+      PYTHONUTF8: '1'
+      BASE: '24097577b44a0e0431730ea5eba646ae53b5147e'
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Identidad, dependencia y pruebas focalizadas
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ((git rev-parse HEAD) -ne $env:GITHUB_SHA) { throw 'SHA distinto' }
+          git rev-parse HEAD
+          py -3.11 --version
+          py -3.11 -m pip install --only-binary=:all: -r configs/vlm-pdf-requirements.txt
+          py -3.11 -c "import pymupdf,platform; print(platform.machine(), pymupdf.VersionBind); assert pymupdf.VersionBind == '1.26.7'"
+          py -3.11 -m unittest discover -s tests -p test_vlm_preparar_pdf.py -v
+          py -3.11 -m unittest discover -s tests -p test_vlm_prueba.py -k test_configuracion_f5_y_prompt -v
+      - name: Preservación del cliente y control documental
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          git diff --check $env:BASE HEAD
+          @'
+          import ast
+          import json
+          import os
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          def anterior(ruta):
+              """Lee bytes versionados en la base del encargo."""
+              return subprocess.check_output(["git", "show", os.environ["BASE"] + ":" + ruta])
+
+          def sin_docstrings(datos):
+              """Compara instrucciones, sin las cadenas de documentación."""
+              arbol = ast.parse(datos)
+              for nodo in ast.walk(arbol):
+                  if isinstance(nodo, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+                      if ast.get_docstring(nodo, clean=False) is not None:
+                          del nodo.body[0]
+              return ast.dump(arbol)
+
+          ruta = "scripts/vlm_prueba.py"
+          assert sin_docstrings(anterior(ruta)) == sin_docstrings(Path(ruta).read_bytes())
+          print("Cliente VLM-003: AST idéntico sin docstrings")
+          antes = json.loads(anterior(".vscode/launch.json"))
+          despues = json.loads(Path(".vscode/launch.json").read_bytes())
+          assert despues["configurations"][:-1] == antes["configurations"]
+          assert despues["version"] == antes["version"]
+          print("Perfil F5 anterior idéntico")
+          for ruta in ("configs/vlm.example.json", "agents/tasks/VLM-003/p02-prompt.txt",
+                       "pyproject.toml", "uv.lock", ".github/workflows/vlm-003.yml", ".gitignore"):
+              assert Path(ruta).read_bytes().replace(b"\r\n", b"\n") == anterior(ruta).replace(b"\r\n", b"\n"), ruta
+          print("Configuración P02, prompt, paquete, lock, CI previa y exclusiones intactos")
+          sys.path.insert(0, "scripts")
+          from check_documentation import revisar_archivo
+          rutas = ["scripts/vlm_preparar_pdf.py", "scripts/vlm_prueba.py",
+                   "scripts/check_documentation.py", "tests/test_vlm_preparar_pdf.py",
+                   "tests/test_vlm_prueba.py", "configs/vlm-pdf-requirements.txt",
+                   ".github/workflows/vlm-004.yml"]
+          errores = [f"{p}: {e}" for p in rutas for e in revisar_archivo(Path(p))]
+          assert not errores, errores
+          print("Documentación focalizada: 7/7 conformes")
+          '@ | py -3.11 -
+          git check-ignore local/vlm-pdf.json
