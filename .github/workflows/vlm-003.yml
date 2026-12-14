@@ -1,0 +1,62 @@
+# =============================================================================
+# PROYECTO       : Evaluación Documental en Duda Razonable
+# ARCHIVO        : vlm-003.yml
+# COMPONENTE     : CI focalizada del cliente
+# OBJETIVO       : Verificar cliente VLM y documentación sin instalar modelos.
+#
+# AUTOR          : Vladmir Molleapasa
+# DESARROLLO     : CHATGPT
+#
+# FECHA CREACIÓN : 2026-12-14
+# ÚLTIMA REVISIÓN: 2026-12-14
+# VERSIÓN        : 0.1.0
+#
+# TAREA          : VLM-003
+# REQUERIMIENTOS : No aplica
+# EXPERIMENTO    : P02
+#
+# ENTRADAS       : SHA de rama experimental y fixtures mínimos.
+# SALIDAS        : Resultado de unittest y control documental focalizado.
+# DEPENDENCIAS   : Windows, Python 3.11 preinstalado y Git.
+# RESTRICCIONES  : Sin modelos, datos reales ni instalación de dependencias.
+#
+# HISTORIAL DE MODIFICACIONES
+# -----------------------------------------------------------------------------
+# Fecha       Versión   Autor     Descripción
+# 2026-12-14  0.1.0     CHATGPT   Verificación focalizada de VLM-003.
+# =============================================================================
+name: VLM-003 focalizado
+on:
+  push:
+    branches: [experimental/vlm-direct]
+    paths:
+      - 'scripts/vlm_prueba.py'
+      - 'scripts/check_documentation.py'
+      - 'tests/test_vlm_prueba.py'
+      - 'configs/vlm.example.json'
+      - '.vscode/launch.json'
+      - '.gitignore'
+      - 'agents/tasks/VLM-003/p02-prompt.txt'
+      - '.github/workflows/vlm-003.yml'
+permissions:
+  contents: read
+jobs:
+  pruebas:
+    runs-on: windows-2025
+    timeout-minutes: 5
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Pruebas nuevas y verificación documental
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ((git rev-parse HEAD) -ne $env:GITHUB_SHA) { throw 'SHA distinto' }
+          git rev-parse HEAD
+          py -3.11 --version
+          py -3.11 -m unittest discover -s tests -p test_vlm_prueba.py -v
+          py -3.11 -c "import sys; from pathlib import Path; sys.path.insert(0,'scripts'); from check_documentation import revisar_archivo; rutas=[Path(p) for p in ('scripts/vlm_prueba.py','scripts/check_documentation.py','tests/test_vlm_prueba.py','.github/workflows/vlm-003.yml')]; errores=[str(p)+': '+e for p in rutas for e in revisar_archivo(p)]; print('\n'.join(errores) if errores else 'Documentación focalizada: 4 archivos conformes'); sys.exit(bool(errores))"
+          git check-ignore local/vlm.json .vscode/settings.json

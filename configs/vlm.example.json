@@ -1,0 +1,16 @@
+{
+  "modo": "texto",
+  "etiqueta": "P02-B4",
+  "prompt": "agents/tasks/VLM-003/p02-prompt.txt",
+  "texto": "C:/Pruebas_VLM/entrada.txt",
+  "imagen": "C:/Pruebas_VLM/entrada.png",
+  "resultados": "C:/Pruebas_VLM/resultados",
+  "modelo": "qwen3-vl:8b-instruct-q4_K_M",
+  "segundos": 900,
+  "opciones": {
+    "temperature": 0,
+    "seed": 42,
+    "num_ctx": 8192,
+    "num_predict": 4096
+  }
+}
