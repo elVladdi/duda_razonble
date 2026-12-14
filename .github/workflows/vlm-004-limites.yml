@@ -1,0 +1,59 @@
+# =============================================================================
+# PROYECTO       : Evaluación Documental en Duda Razonable
+# ARCHIVO        : vlm-004-limites.yml
+# COMPONENTE     : CI puntual de diagnóstico de límites
+# OBJETIVO       : Revalidar exclusivamente PDF vacío y límite de bytes.
+#
+# AUTOR          : Vladmir Molleapasa
+# DESARROLLO     : CHATGPT
+#
+# FECHA CREACIÓN : 2026-12-14
+# ÚLTIMA REVISIÓN: 2026-12-14
+# VERSIÓN        : 0.1.0
+#
+# TAREA          : VLM-004
+# REQUERIMIENTOS : No aplica
+# EXPERIMENTO    : P03
+#
+# ENTRADAS       : Candidato corregido y fixtures ficticios.
+# SALIDAS        : Logs de revalidación y control documental.
+# DEPENDENCIAS   : Windows x64, Python 3.11, PyMuPDF fijado.
+# RESTRICCIONES  : Temporal; sin expedientes, modelos u Ollama.
+#
+# HISTORIAL DE MODIFICACIONES
+# -----------------------------------------------------------------------------
+# Fecha       Versión   Autor     Descripción
+# 2026-12-14  0.1.0     CHATGPT   Revalidación puntual de diagnóstico.
+# =============================================================================
+name: VLM-004 límites puntual
+on:
+  push:
+    branches: [experimental/vlm-direct]
+    paths: ['.github/workflows/vlm-004-limites.yml']
+permissions:
+  contents: read
+jobs:
+  verificar:
+    runs-on: windows-2025
+    timeout-minutes: 5
+    env:
+      PYTHONUTF8: '1'
+      CANDIDATO: '45f2c6a269a94cc23757867b94b1a337113aebf0'
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ env.CANDIDATO }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Revalidar límite de archivo y documentación
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ((git rev-parse HEAD) -ne $env:CANDIDATO) { throw 'SHA distinto' }
+          git rev-parse HEAD
+          py -3.11 --version
+          py -3.11 -m pip install --only-binary=:all: -r configs/vlm-pdf-requirements.txt
+          py -3.11 -c "import pymupdf; print(pymupdf.VersionBind); assert pymupdf.VersionBind == '1.26.7'"
+          py -3.11 -m unittest discover -s tests -p test_vlm_preparar_pdf.py -k test_pdf_corrupto_cifrado_y_limites -v
+          git diff --check c305a018b55b118b8f57a4cc80a1f8bbc6201a70 HEAD
+          py -3.11 -c "import sys; from pathlib import Path; sys.path.insert(0,'scripts'); from check_documentation import revisar_archivo; rutas=[Path(p) for p in ('scripts/vlm_preparar_pdf.py','tests/test_vlm_preparar_pdf.py')]; errores=[str(p)+': '+e for p in rutas for e in revisar_archivo(p)]; print('\n'.join(errores) if errores else 'Documentación de ajuste: 2/2 conformes'); sys.exit(bool(errores))"
