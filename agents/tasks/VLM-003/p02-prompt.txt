@@ -1,0 +1,19 @@
+Extrae íntegramente la información de la tabla de mercancías del documento proporcionado.
+
+Presenta una tabla con las siguientes columnas:
+
+- Número de ítem.
+- Marca.
+- Código de mercancía.
+- Descripción original.
+- Número de bultos.
+- Cantidad.
+- Unidad de medida.
+- Precio unitario.
+- Importe total.
+
+Indica también los totales consignados en el documento, la moneda y el número de ítems.
+
+Conserva exactamente los códigos, descripciones y valores numéricos visibles.
+
+No traduzcas, resumas, corrijas ni completes información. Si algún carácter o valor no es legible, identifícalo expresamente.
