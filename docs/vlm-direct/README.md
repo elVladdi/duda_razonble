@@ -3,6 +3,11 @@
 Fecha: 2026-12-14. Rama experimental independiente de experimental/mvp.
 Objetivo: evaluar un único VLM preentrenado, offline, sin OCR externo ni entrenamiento inicial. Software convencional para inventario, renderización, hashes, cobertura y aritmética; VLM para clasificación, segmentación, extracción y contrastación. DAM → factura → otros documentos comerciales. Decisión final humana.
 
+## Documentación del cliente VLM-003
+
+- [Arquitectura técnica y contratos (VLM-003A)](arquitectura-tecnica.md): pipeline real, llamadas, datos, depuración y evolución propuesta.
+- [Guía operativa P02](p02.md): configuración F5/CLI, protocolo experimental y resultados privados.
+
 ## Referencia funcional (ChatGPT)
 Los tres informes corresponden al mismo expediente real, aquí identificado solamente como REF-01. No constituyen ground truth ni ejecuciones independientes; la exactitud contra originales no fue auditada. Se omiten datos identificables, nombres de archivos reales y valores de la operación porque el repositorio es público. Los informes íntegros permanecen en el entorno autorizado del usuario.
 
@@ -55,4 +60,4 @@ Desactivar funciones cloud (OLLAMA_NO_CLOUD=1 en versiones compatibles y reinici
 ## VLM-003 — protocolo
 Primero probar páginas individuales representativas (factura, DAM escaneada, PDF multipágina). Después clasificar el expediente completo por lotes controlados, con el prompt E3 como referencia y adaptación explícita a cada lote. Registrar entradas, páginas y respuestas, sin incluir contenido real en GitHub. Comparar clasificación por documento, límites de páginas, comerciales identificados, duplicados, abstenciones, cobertura, tiempo y memoria. Validación manual de referencia por especialista; no comparar como verdad absoluta con ChatGPT. Repetir en sesión limpia; registrar diferencias. No avanzar a contrastación hasta verificar cobertura y clasificación. No datos sintéticos.
 
-Estado: rama creada; referencia funcional registrada; candidato provisional; instalación y pruebas en equipo del usuario pendientes. No se han modificado componentes de experimental/mvp.
+Estado: el cliente VLM-003 fue implementado y auditado técnicamente; las tres modalidades API tienen registros de ejecución previa en agents/tasks/VLM-003/. Consultar [arquitectura técnica](arquitectura-tecnica.md) para distinguir el instrumento probado de las etapas propuestas. La preparación de PDF, clasificación de expedientes y contraste aún no se implementan en este cliente. No se han modificado componentes de experimental/mvp.

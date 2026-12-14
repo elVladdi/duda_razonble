@@ -11,7 +11,7 @@
 # ÚLTIMA REVISIÓN: 2026-12-14
 # VERSIÓN        : 0.1.0
 #
-# TAREA          : VLM-003
+# TAREA          : VLM-003A
 # REQUERIMIENTOS : No aplica
 # EXPERIMENTO    : P02
 #
@@ -24,8 +24,19 @@
 # -----------------------------------------------------------------------------
 # Fecha       Versión   Autor     Descripción
 # 2026-12-14  0.1.0     CHATGPT   Verificación focalizada de VLM-003.
+# 2026-12-14  0.1.0     CHATGPT   VLM-003A: alcance y contratos de pruebas documentados.
 # =============================================================================
-"""Pruebas focalizadas de VLM-003; no ejecutan Ollama ni datos reales."""
+"""Pruebas focalizadas del cliente VLM-003, sin ejecución de Ollama real.
+
+Ejecutar desde el checkout: py -3.11 -m unittest discover -s tests -p
+test_vlm_prueba.py -v (en una sola línea). unittest crea fixtures mínimos
+en directorio temporal, sustituye api o HTTPConnection y verifica solicitudes,
+diagnósticos, persistencia y configuración. No hay red, modelos ni expedientes.
+Las firmas PNG/JPEG ficticias no son imágenes decodificables: solo prueban
+la validación inicial. No medir calidad, rendimiento ni seguridad de Ollama.
+La guía docs/vlm-direct/arquitectura-tecnica.md relaciona estas seis pruebas
+con el pipeline; VLM-003A no cambia ninguna aserción ni escenario.
+"""
 
 import base64
 import hashlib
@@ -49,10 +60,20 @@ RESPUESTA = "Tabla ficticia\nABC-01\n"
 
 
 class PruebasVLM(unittest.TestCase):
-    """Ensaya el cliente con respuestas API simuladas y directorios temporales."""
+    """Agrupa seis escenarios de cliente y configuración bajo unittest.
+
+    Cada caso recibe setUp y una raíz temporal propia, eliminada al terminar.
+    El transporte de inferencia se simula; la escritura de resultados es real
+    sobre fixtures ficticios. Las aserciones acreditan lógica, no el VLM.
+    """
 
     def setUp(self) -> None:
-        """Prepara fuentes ficticias y configuración reutilizable fuera del clon."""
+        """Inicializa atributos de prueba y registra limpieza del directorio temporal.
+
+        Crea TXT, firma PNG y raíz existente de resultados, config por defecto
+        de texto, inventario/show/respuesta ficticios y lista de llamadas.
+        unittest invoca este método antes de cada caso; retorna None.
+        """
         temporal = tempfile.TemporaryDirectory()
         self.addCleanup(temporal.cleanup)
         self.raiz = Path(temporal.name).resolve()
@@ -77,14 +98,26 @@ class PruebasVLM(unittest.TestCase):
         self.llamadas = []
 
     def simular(self, ruta: str, datos: dict | None = None, **kwargs) -> dict:
-        """Registra solicitudes y entrega objetos ficticios de cuatro endpoints."""
+        """Sustituye api para cuatro endpoints; registra (ruta, datos, kwargs).
+
+        ruta: endpoint esperado; datos: payload dict o None; kwargs conserva
+        opciones como timeout. Devuelve el dict ficticio actual (modificable
+        por cada prueba). Propaga KeyError ante endpoint no previsto; no abre
+        conexión. correr lo usa como side_effect del mock.
+        """
         self.llamadas.append((ruta, datos, kwargs))
         return {"/api/version": {"version": "0.40.19"},
                 "/api/tags": {"models": [self.ficha]},
                 "/api/show": self.detalle, "/api/generate": self.respuesta}[ruta]
 
     def correr(self, config: dict) -> tuple[int, str, str]:
-        """Ejecuta cliente con API simulada y captura consola para revisar privacidad."""
+        """Invoca ejecutar(config) sustituyendo api y capturando stdout/stderr.
+
+        config: dict del escenario. Devuelve (código, stdout, stderr) como
+        int y dos str. Comprueba que consola no incluya las cadenas ficticias
+        seleccionadas ni raíz temporal; propaga AssertionError si incumple.
+        Escribe salidas reales temporales; no certifica privacidad general.
+        """
         out, err = io.StringIO(), io.StringIO()
         with patch.object(vlm, "api", side_effect=self.simular), redirect_stdout(out), redirect_stderr(err):
             codigo = vlm.ejecutar(config)
@@ -93,12 +126,23 @@ class PruebasVLM(unittest.TestCase):
         return codigo, out.getvalue(), err.getvalue()
 
     def ultimo(self) -> tuple[Path, dict]:
-        """Obtiene la única o última corrida creada durante esta prueba."""
+        """Devuelve (Path de corrida, dict JSON) del último nombre ordenado.
+
+        Requiere al menos una corrida y resultado.json legible; los escenarios
+        usan la misma etiqueta y nombres UTC. Propaga IndexError, OSError o
+        ValueError si falta o no es válido. No selecciona corridas productivas.
+        """
         salida = sorted(self.resultados.iterdir())[-1]
         return salida, json.loads((salida / "resultado.json").read_text(encoding="utf-8"))
 
     def test_tres_modos_y_metricas(self) -> None:
-        """Comprueba texto, imagen y ambos, parámetros, stop/length y respuesta íntegra."""
+        """Comprueba tres consultas independientes con modo y parada simulados.
+
+        Verifica endpoints, defaults, composición de prompt, base64 JPEG,
+        ausencia de historial, respuesta.txt/JSON, huellas y métricas, tres
+        carpetas y TXT intacto. No prueba el hash compuesto por aserción
+        independiente ni decodificación de imagen o fidelidad del modelo.
+        """
         prompt = (RAIZ / vlm.PROMPT).read_bytes().decode("utf-8-sig")
         for modo, razon in (("texto", "stop"), ("imagen", "length"), ("ambos", "stop")):
             with self.subTest(modo=modo):
@@ -140,7 +184,11 @@ class PruebasVLM(unittest.TestCase):
         self.assertEqual(self.texto.read_bytes(), TXT)
 
     def test_opcionales_ausentes(self) -> None:
-        """No inventa digest, métricas o condición de parada cuando faltan."""
+        """Simula ausencia de digest y campos de diagnóstico en respuesta.
+
+        Exige null/lista de ausencias, objeto íntegro y código 0 si response
+        textual fue guardado. No confunde ausencia de done con finalización.
+        """
         self.ficha.pop("digest")
         self.respuesta = {"response": RESPUESTA}
         self.assertEqual(self.correr(self.config)[0], 0)
@@ -151,7 +199,11 @@ class PruebasVLM(unittest.TestCase):
         self.assertEqual(r["respuesta_api"], self.respuesta)
 
     def test_modelo_ausente_y_remoto(self) -> None:
-        """Bloquea modelo ausente, etiquetas remotas y show remoto antes de generar."""
+        """Simula inventario sin modelo, indicadores remotos y falta de evidencia.
+
+        Exige código 1 y JSON de error en preflight sin generate; una etiqueta
+        cloud inválida devuelve 2 sin API. No verifica pesos ni aislamiento real.
+        """
         for caso in ("ausente", "tags_remoto", "show_remoto", "sin_evidencia", "sin_pesos"):
             with self.subTest(caso=caso):
                 self.llamadas.clear()
@@ -177,7 +229,12 @@ class PruebasVLM(unittest.TestCase):
         self.assertEqual(self.llamadas, [])
 
     def test_http_loopback_y_fallo(self) -> None:
-        """Verifica transporte directo, rechazo de redirección y diagnóstico HTTP."""
+        """Sustituye HTTPConnection para inspeccionar el transporte de api.
+
+        Exige constructor loopback, cierre, rechazo de 302 sin leer cuerpo y
+        diagnóstico 503 en generación con código 1 y sin respuesta.txt.
+        No establece conexión TCP ni prueba servidores reales.
+        """
         conexion = Mock()
         respuesta = conexion.getresponse.return_value
         respuesta.status = 302
@@ -191,7 +248,11 @@ class PruebasVLM(unittest.TestCase):
         real_simular = self.simular
 
         def fallo(ruta: str, datos: dict | None = None, **kwargs) -> dict:
-            """Simula respuesta HTTP fallida en la llamada de generación."""
+            """Delegación de preflight al simulador; en generate invoca api real
+            con HTTPConnection simulado y status 503, que lanza ErrorPrueba.
+            ruta/datos/kwargs reproducen los argumentos de api; retorna dict
+            para preflight y no abre sockets.
+            """
             if ruta == "/api/generate":
                 respuesta.status = 503
                 with patch.object(vlm.http.client, "HTTPConnection", return_value=conexion):
@@ -207,7 +268,11 @@ class PruebasVLM(unittest.TestCase):
         self.assertEqual(r["estado"], "error")
 
     def test_rutas_y_entradas_invalidas(self) -> None:
-        """Impide escritura en clon y destino existente; no envía entradas inválidas."""
+        """Ensaya destino en checkout, colisión, firma/UTF-8 y opción inválidos.
+
+        Exige código 2, cero llamadas y archivo testigo intacto. No cubre todos
+        los enlaces, unidades mapeadas, permisos o fallos de disco.
+        """
         self.assertEqual(self.correr(self.config | {"resultados": str(RAIZ)})[0], 2)
         destino = self.resultados / "existente"
         destino.mkdir()
@@ -225,7 +290,12 @@ class PruebasVLM(unittest.TestCase):
         self.assertEqual(list(self.resultados.iterdir()), [destino])
 
     def test_configuracion_f5_y_prompt(self) -> None:
-        """Confirma F5 sin argumentos, configuración común y prompt exacto del encargo."""
+        """Lee launch.json, ejemplo público, encargo y prompt versionado.
+
+        Verifica perfil sin args, defaults y texto literal, main([]) con config
+        temporal y ejecutar simulado, e ignorado declarado de local. No abre
+        VS Code ni depurador; no ejecuta inferencia.
+        """
         launch = json.loads((RAIZ / ".vscode/launch.json").read_text(encoding="utf-8"))
         f5, = launch["configurations"]
         self.assertEqual(f5["program"], "${workspaceFolder}/scripts/vlm_prueba.py")

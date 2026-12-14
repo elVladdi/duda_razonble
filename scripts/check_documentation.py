@@ -9,9 +9,9 @@
 #
 # FECHA CREACIÓN : 2026-12-07
 # ÚLTIMA REVISIÓN: 2026-12-14
-# VERSIÓN        : 0.2.4
+# VERSIÓN        : 0.2.5
 #
-# TAREA          : VLM-003
+# TAREA          : VLM-003A
 # REQUERIMIENTOS : No aplica
 # EXPERIMENTO    : No aplica
 #
@@ -29,6 +29,7 @@
 # 2026-12-07  0.2.2     CHATGPT   Registro de asignaciones DEV-002/003/004.
 # 2026-12-09  0.2.3     CODEX     Registrar la reasignación de FUNC004-02 a CODEX.
 # 2026-12-14  0.2.4     CHATGPT   Registro de asignación autorizada VLM-003.
+# 2026-12-14  0.2.5     CHATGPT   Registro de asignación autorizada VLM-003A.
 # =============================================================================
 """Revisar desde la raíz con «python scripts/check_documentation.py».
 
@@ -104,6 +105,7 @@ DESARROLLADORES_POR_TAREA = {
     "DEV-003": frozenset({"CHATGPT"}),
     "DEV-004": frozenset({"CHATGPT", "CODEX"}),
     "VLM-003": frozenset({"CHATGPT"}),
+    "VLM-003A": frozenset({"CHATGPT"}),
 }
 
 
