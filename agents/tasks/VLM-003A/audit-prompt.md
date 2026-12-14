@@ -1,0 +1,18 @@
+# VLM-003A — Auditoría documental independiente
+
+Fecha: 2026-12-14. Rol Auditor. Rama experimental/vlm-direct. Leer instrucciones de agentes, protocolo, seguridad, CODING_STANDARDS.md (sección de suficiencia documental), prompt.md y response.md de VLM-003A.
+
+## Identidad y alcance
+Base del encargo: 40f66a33bf9760ef92e1b7bda32c1d3dee1e8ac5. Candidato documental: 9a13225e269148bd4e809b15a5ddbd8386864800. Entrega final: f0e46e7dc5fc177cb31e071cb07b89724f3c8baf. Referencia funcional aprobada: 28cf6d1dc17e1f1dc0d41df1d56a98c233898b73. Coordinación verificó delta final de siete rutas, delta candidato a entrega final únicamente response.md, e identidad de la rama antes de este encargo. Verificó los logs del job 152117940903, run 49420099511, checkout exacto del candidato, Python 3.11.9, AST idéntico sin docstrings del cliente y pruebas, verificador equivalente salvo asignación VLM-003A, 3/3 archivos conformes, 4 JSON parseados, 4 bloques Mermaid presentes y enlaces comprobados con excepción del informe entonces pendiente. Reutilizar esta evidencia; no repetir controles rutinarios ni pruebas funcionales de VLM-003.
+
+## Auditoría focalizada
+1. Evaluar transferencia real de conocimiento: leer guía y código, seguir F5/CLI hasta salidas y errores, identificar funciones, flujo de datos, punto de envío/recepción, contratos, restricciones y puntos de extensión. Comprobar que un desarrollador nuevo pueda mantener el cliente sin consultar al autor.
+2. Revisar suficiencia y exactitud de docstrings y comentarios en cliente y pruebas, en particular parámetros, retornos, excepciones, precondiciones, unidades, decisiones y efectos relevantes. Verificar coherencia de diagramas y contratos JSON con el código, no solo presencia. Distinguir opciones solicitadas de efectivas, timeout socket de plazo global, respuesta registrada de fidelidad, seguridad local de aislamiento comprobado, probado de propuesto. Revisar enlaces de entrada y enlace al informe final.
+3. Preservación funcional: utilizar evidencia AST previa y delta; aceptar cambios deliberados de __doc__, --help, líneas e historial, y asignación administrativa autorizada del verificador; no exigir identidad binaria. Verificar que no haya ampliación de alcance. La CI temporal fue retirada; evaluar únicamente su trazabilidad y efecto material, sin exigir nueva infraestructura.
+4. Mermaid: revisar coherencia y sintaxis según evidencia disponible. Si es posible verificar renderización sin instalar dependencias o repetir CI, hacerlo; si no, registrar limitación, no afirmar renderizado. No convertir limitación menor en bloqueo sin impacto material.
+5. Priorizar defectos materiales de documentación, transferencia o regresión. No imponer documentación redundante ni nuevas funciones. No ejecutar Ollama, documentos reales ni suites históricas; ninguna modificación de código, estándar o guía por el auditor. Si una comprobación adicional es imprescindible, justificar alcance y resultado real.
+
+## Entrega
+Emitir dictamen conforme/no conforme para cierre de VLM-003A y paso a consideración de VLM-004 por Dirección. Hallazgos numerados AUDVLM003A-01 etc., gravedad, evidencia exacta SHA/ruta/línea, impacto y criterio mínimo de corrección. Distinguir bloqueantes de observaciones menores. Registrar respuesta visible en agents/tasks/VLM-003A/audit-response.md mediante commit documental en la misma rama experimental. No fusionar main, no iniciar VLM-004, no declarar aprobación de Dirección. Sin datos sensibles. Informar SHA y límites.
+
+Registro de coordinación: recibido informe del desarrollador, verificada identidad y evidencia estática, se deriva revisión semántica independiente sin repetir experimentos.
