@@ -9,7 +9,7 @@
 #
 # FECHA CREACIÓN : 2026-12-14
 # ÚLTIMA REVISIÓN: 2026-12-14
-# VERSIÓN        : 0.1.0
+# VERSIÓN        : 0.1.1
 #
 # TAREA          : VLM-004
 # REQUERIMIENTOS : No aplica
@@ -24,6 +24,7 @@
 # -----------------------------------------------------------------------------
 # Fecha       Versión   Autor     Descripción
 # 2026-12-14  0.1.0     CHATGPT   Implementación inicial de VLM-004.
+# 2026-12-14  0.1.1     CHATGPT   Diagnóstico explícito de PDF vacío o fuera de límite.
 # =============================================================================
 """Preparación local VLM-004 (P03) antes del cliente VLM-003.
 
@@ -46,7 +47,7 @@ from pathlib import Path
 
 import vlm_prueba as vlm
 
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 CONFIG = vlm.RAIZ / "local" / "vlm-pdf.json"
 DPI = 150
 MAX_PAGINAS = 100
@@ -215,6 +216,13 @@ def preparar_documento(pdf: Path, salida: Path, dpi: int, manifiesto: dict) -> N
     import pymupdf as fitz
 
     manifiesto["pymupdf"] = fitz.VersionBind
+    # Diagnosticar tamaño sin leer el archivo fuera de límite. leer conserva
+    # la comprobación acotada de bytes reales; se requieren fuentes estables.
+    tamano = pdf.stat().st_size
+    if tamano > MAX_BYTES:
+        raise ErrorPreparacion("limite_bytes_pdf")
+    if tamano == 0:
+        raise ErrorPreparacion("pdf_vacio")
     datos = vlm.leer(pdf)
     manifiesto["pdf"] = {"nombre": pdf.name, "bytes": len(datos),
                          "sha256": vlm.huella(datos)}

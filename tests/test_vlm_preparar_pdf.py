@@ -9,7 +9,7 @@
 #
 # FECHA CREACIÓN : 2026-12-14
 # ÚLTIMA REVISIÓN: 2026-12-14
-# VERSIÓN        : 0.1.0
+# VERSIÓN        : 0.1.1
 #
 # TAREA          : VLM-004
 # REQUERIMIENTOS : No aplica
@@ -24,6 +24,7 @@
 # -----------------------------------------------------------------------------
 # Fecha       Versión   Autor     Descripción
 # 2026-12-14  0.1.0     CHATGPT   Pruebas focalizadas de VLM-004.
+# 2026-12-14  0.1.1     CHATGPT   Diagnóstico de PDF vacío y límite de bytes.
 # =============================================================================
 """Pruebas focalizadas P03 con PyMuPDF real y transporte VLM simulado.
 
@@ -270,10 +271,18 @@ class PruebasPDF(unittest.TestCase):
         _, m = self.ultima()
         self.assertEqual(m["cobertura"]["pendientes"], 2)
         self.assertEqual(m["cobertura"]["rango_sin_fichas"], [1, 2])
-        with patch.object(vlm, "MAX_BYTES", 10):
+        with patch.object(pdf, "MAX_BYTES", 10), patch.object(vlm, "leer") as leer:
             self.assertEqual(self.correr(), 1)
+            leer.assert_not_called()
         _, m = self.ultima()
+        self.assertEqual(m["error_documento"], "limite_bytes_pdf")
         self.assertIsNone(m["total_paginas"])
+        vacio = self.raiz / "vacio.pdf"
+        vacio.write_bytes(b"")
+        self.assertEqual(self.correr(self.config | {"pdf": str(vacio)}), 1)
+        _, m = self.ultima()
+        self.assertEqual(m["error_documento"], "pdf_vacio")
+        self.assertIsNone(m["pdf"])
         with patch.object(pdf, "preparar_documento", side_effect=ImportError):
             self.assertEqual(self.correr(), 1)
         _, m = self.ultima()
