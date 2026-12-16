@@ -50,33 +50,79 @@ def api(ruta: str, datos: dict | None = None) -> dict:
 
     Propaga errores HTTP, de conexión o JSON sin interpretar contenido documental.
     """
+    
+    # Prepara una conexión HTTP con el servidor local de Ollama (puerto 11434), con un tiempo de espera de 15 minutos.
     conexion = http.client.HTTPConnection("127.0.0.1", 11434, timeout=900)
+   
     try:
+        # Convierte los datos a JSON codificado en UTF-8.
+        # Si no hay datos, el cuerpo de la solicitud será None.
         cuerpo = None if datos is None else json.dumps(
             datos, ensure_ascii=False
         ).encode("utf-8")
+
+        # Envía una solicitud HTTP al endpoint indicado.
+        # Utiliza GET si no hay datos y POST en caso contrario.
+        # Especifica que el contenido enviado es JSON UTF-8.
         conexion.request(
             "GET" if datos is None else "POST", ruta, body=cuerpo,
             headers={"Content-Type": "application/json; charset=utf-8"},
         )
+
+        # Obtiene la respuesta HTTP del servidor.
         respuesta = conexion.getresponse()
+
+        # Verifica que el servidor responda con HTTP 200.
+        # Si recibe otro código, genera una excepción.
         if respuesta.status != 200:
             raise RuntimeError(f"HTTP {respuesta.status}")
+
+        # Lee la respuesta y convierte el JSON a un objeto Python.
         resultado = json.loads(respuesta.read())
+
+        # Valida que la respuesta sea un diccionario
+        # y que no contenga la clave "error".
         if not isinstance(resultado, dict) or "error" in resultado:
             raise RuntimeError("Respuesta API inválida o error de Ollama")
+
+        # Devuelve el resultado validado al código que llamó la función.
         return resultado
+
     finally:
+        # Cierra la conexión HTTP, incluso si ocurre una excepción.
         conexion.close()
 
 
 def huella(datos: bytes) -> str:
-    """Devuelve SHA-256 de los bytes efectivamente leídos."""
+    """
+    Calcula la huella digital SHA-256 de los datos recibidos.
+
+    Parámetros:
+        datos (bytes): Contenido binario de un archivo.
+
+    Retorna:
+        str: Hash SHA-256 de 64 caracteres hexadecimales.
+    """
+
+    # Calcula el hash SHA-256 de los datos binarios recibidos.
+    # hexdigest() convierte el hash en una cadena hexadecimal.
     return hashlib.sha256(datos).hexdigest()
 
 
 def main() -> int:
-    """Prepara una consulta nueva y conserva resultados fuera del repositorio."""
+    """
+    Prepara una consulta al modelo VLM mediante Ollama.
+    Valida los archivos y parámetros de entrada, ejecuta
+    la inferencia y conserva los resultados fuera del repositorio.
+    Devuelve 0 si finaliza correctamente y 1 si ocurre un error.
+    """
+
+    # ---------------------------------------------------------
+    # 1. CONFIGURACIÓN DE ARGUMENTOS DE EJECUCIÓN
+    # Define los archivos de entrada y salida, el modelo VLM
+    # y los parámetros de inferencia configurables desde la
+    # consola o mediante launch.json de VS Code.
+    # ---------------------------------------------------------
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--prompt", required=True, type=Path)
     cli.add_argument("--texto", type=Path)
@@ -88,6 +134,14 @@ def main() -> int:
     cli.add_argument("--temperature", type=float, default=0)
     cli.add_argument("--seed", type=int, default=42)
     args = cli.parse_args()
+
+    # ---------------------------------------------------------
+    # 2. VALIDACIÓN DE PARÁMETROS DE EJECUCIÓN
+    # Verifica que se proporcione al menos un archivo de texto
+    # o imagen, que los parámetros numéricos sean válidos
+    # y que no se seleccionen modelos identificados como cloud.
+    # Exige una carpeta de salida nueva y fuera del repositorio.
+    # ---------------------------------------------------------
     if not (args.texto or args.imagen):
         cli.error("Indique --texto, --imagen o ambos")
     if args.num_ctx < 1 or args.num_predict < 1:
@@ -103,6 +157,13 @@ def main() -> int:
         cli.error("El directorio de salida debe ser nuevo")
 
     try:
+        # -----------------------------------------------------
+        # 3. LECTURA Y VALIDACIÓN DE ARCHIVOS DE ENTRADA
+        # Lee los archivos en formato binario para conservar
+        # sus bytes originales y calcular posteriormente SHA-256.
+        # Rechaza textos vacíos e imágenes que no presenten
+        # las firmas binarias correspondientes a PNG o JPEG.
+        # -----------------------------------------------------
         prompt = args.prompt.read_bytes()
         texto = args.texto.read_bytes() if args.texto else None
         imagen = args.imagen.read_bytes() if args.imagen else None
@@ -113,11 +174,26 @@ def main() -> int:
             or imagen.startswith(b"\xff\xd8\xff")
         ):
             raise ValueError("Se requiere imagen PNG o JPEG")
+
+        # -----------------------------------------------------
+        # 4. CONSTRUCCIÓN DE LAS INSTRUCCIONES PARA EL MODELO
+        # Convierte el prompt de bytes a texto UTF-8.
+        # Si existe un archivo de texto adicional, incorpora
+        # su contenido al prompt, separado por dos saltos
+        # de línea, formando una única instrucción.
+        # -----------------------------------------------------
         instruccion = prompt.decode("utf-8-sig")
         if texto is not None:
             instruccion += "\n\n" + texto.decode("utf-8-sig")
 
-        # Exigir que el modelo figure en el inventario local antes de inferir.
+        # -----------------------------------------------------
+        # 5. VERIFICACIÓN DEL MODELO LOCAL EN OLLAMA
+        # Consulta el inventario de modelos disponibles.
+        # Comprueba que el modelo solicitado exista y rechaza
+        # aquellos identificados mediante campos de conexión
+        # remota. Obtiene la versión del servidor Ollama
+        # para incorporarla al registro de trazabilidad.
+        # -----------------------------------------------------
         modelos = api("/api/tags")["models"]
         modelo = next(
             (m for m in modelos if m.get("name") == args.modelo
@@ -126,6 +202,15 @@ def main() -> int:
         if not modelo or modelo.get("remote_model") or modelo.get("remote_host"):
             raise ValueError("Modelo local no encontrado")
         version = api("/api/version").get("version")
+
+        # -----------------------------------------------------
+        # 6. CONFIGURACIÓN DE LOS PARÁMETROS DE INFERENCIA
+        # Define temperatura, semilla, ventana de contexto
+        # y límite de tokens generados.
+        # Construye la solicitud para la API de Ollama.
+        # Si existe una imagen, la incorpora en Base64.
+        # Desactiva streaming para recibir un único JSON.
+        # -----------------------------------------------------
         opciones = {
             "temperature": args.temperature, "seed": args.seed,
             "num_ctx": args.num_ctx, "num_predict": args.num_predict,
@@ -137,7 +222,14 @@ def main() -> int:
         if imagen is not None:
             solicitud["images"] = [base64.b64encode(imagen).decode("ascii")]
 
-        # Crear un destino exclusivo antes de enviar el documento a inferencia.
+        # -----------------------------------------------------
+        # 7. CREACIÓN DEL DIRECTORIO Y REGISTRO DE TRAZABILIDAD
+        # Crea una carpeta exclusiva para esta ejecución.
+        # Registra fecha UTC, versiones, modelo, configuración
+        # y huellas SHA-256 de los archivos utilizados.
+        # Las huellas identifican el contenido original sin
+        # almacenar los documentos dentro del registro.
+        # -----------------------------------------------------
         salida.mkdir(parents=True, exist_ok=False)
         registro = {
             "esquema": 1, "version_script": VERSION,
@@ -148,15 +240,31 @@ def main() -> int:
             "sha256_texto": huella(texto) if texto is not None else None,
             "sha256_imagen": huella(imagen) if imagen is not None else None,
         }
+
+        # -----------------------------------------------------
+        # 8. EJECUCIÓN DE LA INFERENCIA CON OLLAMA
+        # Envía la solicitud al endpoint /api/generate.
+        # Si ocurre una excepción, registra únicamente
+        # su tipo para evitar almacenar mensajes que puedan
+        # contener información sensible de los documentos.
+        # Conserva el registro del error antes de propagarlo.
+        # -----------------------------------------------------
         try:
             registro["respuesta_api"] = api("/api/generate", solicitud)
         except Exception as error:
-            # No persistir excepciones que puedan incluir texto documental.
             registro["error_tipo"] = type(error).__name__
             (salida / "resultado.json").write_text(
                 json.dumps(registro, ensure_ascii=False, indent=2), encoding="utf-8"
             )
             raise
+
+        # -----------------------------------------------------
+        # 9. ALMACENAMIENTO DE LOS RESULTADOS
+        # Guarda resultado.json con la trazabilidad y la
+        # respuesta completa devuelta por la API de Ollama.
+        # Guarda respuesta.txt con el texto generado por
+        # el modelo para facilitar su posterior revisión.
+        # -----------------------------------------------------
         (salida / "resultado.json").write_text(
             json.dumps(registro, ensure_ascii=False, indent=2), encoding="utf-8"
         )
@@ -164,11 +272,27 @@ def main() -> int:
         (salida / "respuesta.txt").write_text(
             respuesta.get("response", ""), encoding="utf-8"
         )
+
+        # -----------------------------------------------------
+        # 10. PRESENTACIÓN DE MÉTRICAS Y FINALIZACIÓN
+        # Muestra el estado de finalización, cantidad de tokens
+        # procesados y generados, y tiempos de ejecución
+        # reportados por Ollama.
+        # Devuelve 0 para indicar una ejecución exitosa.
+        # -----------------------------------------------------
         for clave in ("done", "done_reason", "prompt_eval_count", "eval_count",
                       "total_duration", "eval_duration"):
             print(f"{clave}: {respuesta.get(clave)}")
         print("Resultado privado guardado.")
         return 0
+
+    # ---------------------------------------------------------
+    # 11. MANEJO GENERAL DE ERRORES
+    # Captura las excepciones durante el procesamiento.
+    # Muestra únicamente el nombre del tipo de error,
+    # evitando exponer posibles datos sensibles.
+    # Devuelve 1 para indicar que la ejecución falló.
+    # ---------------------------------------------------------
     except Exception as error:
         print(f"Error de ejecución: {type(error).__name__}", file=sys.stderr)
         return 1
